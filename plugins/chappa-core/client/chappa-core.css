@@ -1,0 +1,214 @@
+/* Chappa Core HUD for DeepSeek Harness (@chappa/core): floating core dock, focus overlay,
+ * Voice Studio drawer and live transcript bubble. Colours follow html[data-chappa-theme]. */
+
+#chappa-core-root {
+  --cc-accent: var(--chappa-accent, #ff2340);
+  --cc-accent-2: var(--chappa-accent-2, #ff6b7d);
+  --cc-rgb: var(--chappa-accent-rgb, 255, 35, 64);
+  --cc-glow: var(--chappa-glow, 1);
+  --cc-glass: rgba(10, 11, 16, 0.78);
+  --cc-line: rgba(var(--cc-rgb), 0.34);
+  --cc-text: #eef0f4;
+  --cc-dim: #9aa0ab;
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2147483000;
+  font: 500 12px/1.4 "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;
+  color: var(--cc-text);
+}
+#chappa-core-root * { box-sizing: border-box; }
+#chappa-core-root button, #chappa-core-root input, #chappa-core-root select { font: inherit; color: inherit; }
+
+/* --- Floating core dock ------------------------------------------------------------------- */
+.cc-dock {
+  position: absolute;
+  right: 18px;
+  bottom: 112px;
+  width: 196px;
+  pointer-events: auto;
+  border-radius: 18px;
+  background: linear-gradient(160deg, rgba(var(--cc-rgb), 0.10), rgba(8, 9, 13, 0.82) 42%);
+  border: 1px solid var(--cc-line);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 18px 40px rgba(0, 0, 0, 0.55), 0 0 calc(30px * var(--cc-glow)) rgba(var(--cc-rgb), 0.18);
+  backdrop-filter: blur(14px) saturate(1.2);
+  overflow: hidden;
+  user-select: none;
+  transition: opacity 0.2s, transform 0.2s;
+}
+.cc-dock[hidden] { display: none; }
+.cc-dock::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.025) 0 1px, transparent 1px 3px);
+  pointer-events: none;
+}
+.cc-dock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px 0;
+  cursor: grab;
+  letter-spacing: 0.14em;
+  font-size: 9.5px;
+  color: var(--cc-dim);
+  text-transform: uppercase;
+}
+.cc-dock-head b { color: var(--cc-accent-2); font-weight: 700; }
+.cc-dock-canvas { display: block; width: 196px; height: 196px; cursor: pointer; }
+.cc-state {
+  text-align: center;
+  margin-top: 2px;
+  font-size: 9.5px;
+  letter-spacing: 0.22em;
+  color: var(--cc-accent-2);
+  text-shadow: 0 0 calc(8px * var(--cc-glow)) rgba(var(--cc-rgb), 0.8);
+  pointer-events: none;
+}
+.cc-controls { display: flex; gap: 6px; justify-content: center; padding: 12px 10px 10px; }
+.cc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 34px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--cc-line);
+  background: rgba(var(--cc-rgb), 0.07);
+  cursor: pointer;
+  transition: background 0.15s, box-shadow 0.15s, transform 0.1s;
+}
+.cc-btn:hover { background: rgba(var(--cc-rgb), 0.16); }
+.cc-btn:active { transform: scale(0.96); }
+.cc-btn:focus-visible { outline: 2px solid var(--cc-accent); outline-offset: 2px; }
+.cc-btn[aria-pressed="true"] {
+  background: rgba(var(--cc-rgb), 0.32);
+  border-color: var(--cc-accent);
+  box-shadow: 0 0 calc(16px * var(--cc-glow)) rgba(var(--cc-rgb), 0.55);
+}
+.cc-btn svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.cc-btn.cc-mic { width: 48px; border-radius: 50%; height: 48px; margin-top: -6px; }
+.cc-btn.cc-mic svg { width: 20px; height: 20px; }
+.cc-btn.cc-mic[data-live="true"] { animation: cc-pulse 1.1s ease-in-out infinite; }
+@keyframes cc-pulse { 50% { box-shadow: 0 0 0 7px rgba(var(--cc-rgb), 0.12), 0 0 26px rgba(var(--cc-rgb), 0.7); } }
+
+/* --- Transcript bubble -------------------------------------------------------------------- */
+.cc-bubble {
+  position: absolute;
+  right: 18px;
+  width: 300px;
+  pointer-events: auto;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--cc-glass);
+  border: 1px solid var(--cc-line);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  font-size: 12px;
+  color: var(--cc-text);
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 0.2s, transform 0.2s;
+}
+.cc-bubble[data-show="true"] { opacity: 1; transform: none; }
+.cc-bubble small { display: block; color: var(--cc-accent-2); letter-spacing: 0.16em; font-size: 9.5px; margin-bottom: 4px; text-transform: uppercase; }
+
+/* --- Focus overlay ------------------------------------------------------------------------ */
+.cc-focus {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(closest-side, rgba(var(--cc-rgb), 0.10), rgba(2, 2, 4, 0.86));
+  backdrop-filter: blur(6px);
+}
+.cc-focus[hidden] { display: none; }
+.cc-focus-inner { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.cc-focus canvas { width: min(560px, 80vmin); height: min(600px, 84vmin); }
+.cc-focus .cc-state { position: static; font-size: 12px; }
+.cc-focus .cc-controls { padding: 0; }
+.cc-close { position: absolute; top: 18px; right: 18px; }
+
+/* --- Voice Studio drawer ------------------------------------------------------------------ */
+.cc-studio {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 380px;
+  max-width: 100vw;
+  pointer-events: auto;
+  background: linear-gradient(180deg, rgba(var(--cc-rgb), 0.08), rgba(7, 8, 12, 0.94) 30%);
+  border-left: 1px solid var(--cc-line);
+  box-shadow: -20px 0 50px rgba(0, 0, 0, 0.55), 0 0 calc(40px * var(--cc-glow)) rgba(var(--cc-rgb), 0.12);
+  backdrop-filter: blur(18px) saturate(1.2);
+  display: flex;
+  flex-direction: column;
+  transform: translateX(102%);
+  transition: transform 0.25s ease;
+}
+.cc-studio[data-open="true"] { transform: none; }
+.cc-studio header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--cc-line);
+}
+.cc-studio header h2 { margin: 0; font-size: 13px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--cc-accent-2); }
+.cc-studio header p { margin: 2px 0 0; color: var(--cc-dim); font-size: 10.5px; }
+.cc-studio-body { overflow: auto; padding: 6px 18px 24px; }
+.cc-sec { padding: 12px 0; border-bottom: 1px dashed rgba(var(--cc-rgb), 0.18); }
+.cc-sec h3 { margin: 0 0 8px; font-size: 10px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--cc-dim); }
+.cc-voice {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 6px;
+  border-radius: 10px;
+  border: 1px solid rgba(var(--cc-rgb), 0.18);
+  background: rgba(255, 255, 255, 0.02);
+  cursor: pointer;
+}
+.cc-voice[aria-checked="true"] { border-color: var(--cc-accent); background: rgba(var(--cc-rgb), 0.12); box-shadow: inset 3px 0 0 var(--cc-accent); }
+.cc-voice b { display: block; font-size: 12.5px; }
+.cc-voice span { display: block; color: var(--cc-dim); font-size: 10.5px; }
+.cc-voice code { color: var(--cc-accent-2); font-size: 9.5px; }
+.cc-row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.cc-row label { flex: 1; color: var(--cc-text); }
+.cc-field {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(var(--cc-rgb), 0.24);
+  background: rgba(0, 0, 0, 0.35);
+  outline: none;
+}
+.cc-field:focus { border-color: var(--cc-accent); box-shadow: 0 0 0 3px rgba(var(--cc-rgb), 0.18); }
+select.cc-field { padding-right: 4px; }
+.cc-ok { color: #3ddc97; font-size: 10.5px; }
+.cc-no { color: var(--cc-dim); font-size: 10.5px; }
+.cc-switch { appearance: none; width: 34px; height: 18px; border-radius: 9px; background: rgba(255, 255, 255, 0.12); position: relative; cursor: pointer; flex: none; }
+.cc-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #c9ccd3; transition: left 0.15s; }
+.cc-switch:checked { background: var(--cc-accent); }
+.cc-switch:checked::after { left: 18px; background: #fff; }
+.cc-dots { display: flex; gap: 10px; }
+.cc-dot { width: 24px; height: 24px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
+.cc-dot[aria-pressed="true"] { border-color: #fff; box-shadow: 0 0 12px currentColor; }
+.cc-links { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.cc-links a { text-decoration: none; justify-content: center; }
+.cc-note { color: var(--cc-dim); font-size: 10.5px; margin: 6px 0 0; }
+input[type="range"].cc-range { flex: 1; accent-color: var(--cc-accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-btn.cc-mic[data-live="true"] { animation: none; }
+  .cc-studio, .cc-bubble, .cc-dock { transition: none; }
+}

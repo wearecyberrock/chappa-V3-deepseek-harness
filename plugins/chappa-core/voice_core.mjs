@@ -1,0 +1,748 @@
+/**
+ * Chappa Core voice engine (`@chappa/core`): the Assimilis Voice Core ported to DeepSeek Harness.
+ *
+ * Zero dependencies (Node.js 22+). One HTTP handler serves both the Cordis plugin (mounted on the
+ * DeepSeek Harness `webServer` under `/chappa-core`) and the standalone sidecar (`server.mjs`).
+ *
+ * Engines:
+ *   - TTS: Fish Audio `/v1/tts` (Ultron, JARVIS, Roamie presets + custom/cloned voices), then the
+ *     optional `edge-tts` CLI, then a `fallback: "browser"` answer so the page speaks with Web Speech.
+ *   - STT: Fish Audio `/v1/asr`, OpenAI Whisper, Groq Whisper, or any OpenAI-compatible local
+ *     Whisper URL (faster-whisper-server, whisper.cpp server, LocalAI). The page can also use the
+ *     browser's own SpeechRecognition without touching the server.
+ *   - Voice Studio: custom Fish voice ids, Fish voice cloning (`POST /model`), preferences.
+ *
+ * Secrets: keys come from env (`FISH_AUDIO_API_KEY`, `OPENAI_API_KEY`, `GROQ_API_KEY`) or from the
+ * local config file (`$CHAPPA_HOME/voice-config.json`, default `~/.chappa`, written 0600). The API
+ * never returns a key, only whether one is set.
+ *
+ * @module @chappa/core/voice_core
+ */
+
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const CLIENT_DIR = path.join(HERE, 'client');
+
+export const BASE_PATH = '/chappa-core';
+export const FISH_API = 'https://api.fish.audio';
+/** Fish TTS models, newest free tier first; on failure the next one is tried (as Assimilis does). */
+export const FISH_MODELS = ['s2.1-pro-free', 's2.1-pro', 's1'];
+const FISH_ID_RE = /^[A-Za-z0-9_-]{8,64}$/u;
+const EDGE_VOICE_RE = /^[a-z]{2,3}-[A-Za-z0-9]{2,8}(-[A-Za-z0-9]+)?-[A-Za-z]+Neural$/u;
+const MAX_TTS_CHARS = 3000;
+const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
+
+/**
+ * Built-in voices. JARVIS and Roamie use the exact Fish ids from Assimilis
+ * (`Elevedenbot/server/api/world_voice.py`). Ultron is Fish Audio's most-used public Ultron model
+ * (fish.audio/m/a0739d5765be4143a15dc37f91f19163); swap it in Voice Studio if you prefer another.
+ */
+export const VOICE_PRESETS = Object.freeze([
+  Object.freeze({
+    id: 'ultron',
+    name: 'Ultron',
+    fishId: 'a0739d5765be4143a15dc37f91f19163',
+    edgeVoice: 'en-US-GuyNeural',
+    edgeRate: -8,
+    edgePitch: -18,
+    browser: { pitch: 0.45, rate: 0.92, lang: 'en-US' },
+    note: 'Deep, cold, commanding AI (Fish Audio public Ultron model).',
+  }),
+  Object.freeze({
+    id: 'jarvis',
+    name: 'JARVIS',
+    fishId: '06cfdb3653a4496983d6ad77f98cc184',
+    edgeVoice: 'en-GB-RyanNeural',
+    edgeRate: -6,
+    edgePitch: -3,
+    browser: { pitch: 0.9, rate: 0.98, lang: 'en-GB' },
+    note: 'Calm British AI butler (the Assimilis JARVIS voice).',
+  }),
+  Object.freeze({
+    id: 'roamie',
+    name: 'Roamie',
+    fishId: '2680da81de8348a68e1f4dbaa79272f1',
+    edgeVoice: 'en-US-AndrewMultilingualNeural',
+    edgeRate: 0,
+    edgePitch: 0,
+    browser: { pitch: 1, rate: 1, lang: 'en-US' },
+    note: 'The Assimilis Roamies companion voice.',
+  }),
+]);
+
+export const DEFAULT_SETTINGS = Object.freeze({
+  voiceId: 'ultron',
+  speed: 1,
+  autoSpeak: true,
+  handsFree: false,
+  autoSubmit: true,
+  sttEngine: 'auto',
+  theme: 'crimson',
+  maskEnabled: true,
+  maskIntensity: 0.85,
+  language: 'en',
+  vigilUrl: 'http://127.0.0.1:16987',
+  godsEyeUrl: 'http://127.0.0.1:14173',
+});
+
+const THEMES = new Set(['crimson', 'cyan', 'matrix', 'graphite', 'off']);
+const STT_ENGINES = new Set(['auto', 'browser', 'fish', 'openai', 'groq', 'local']);
+
+/** @returns {string} Directory holding `voice-config.json`. */
+export function configDir() {
+  return process.env.CHAPPA_HOME || path.join(os.homedir(), '.chappa');
+}
+
+/** @returns {string} Absolute path of the local voice config file. */
+export function configFile() {
+  return path.join(configDir(), 'voice-config.json');
+}
+
+/**
+ * Read the local config, tolerating a missing or broken file.
+ * @returns {{ settings: Record<string, unknown>, keys: Record<string, string>, voices: Array<Record<string, string>> }}
+ */
+export function loadConfig() {
+  let raw = {};
+  try {
+    raw = JSON.parse(readFileSync(configFile(), 'utf8'));
+  } catch {
+    // Missing or unreadable config: start from defaults.
+    raw = {};
+  }
+  return {
+    settings: sanitizeSettings({ ...DEFAULT_SETTINGS, ...(raw.settings || {}) }),
+    keys: typeof raw.keys === 'object' && raw.keys ? { ...raw.keys } : {},
+    voices: Array.isArray(raw.voices) ? raw.voices.filter((v) => v && FISH_ID_RE.test(String(v.fishId || ''))) : [],
+  };
+}
+
+/**
+ * Atomically persist the config with owner-only permissions.
+ * @param {{ settings: object, keys: object, voices: object[] }} cfg - Full config to write.
+ */
+export function saveConfig(cfg) {
+  const dir = configDir();
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = configFile();
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(cfg, null, 2)}\n`, { mode: 0o600 });
+  renameSync(tmp, file);
+  try {
+    chmodSync(file, 0o600);
+  } catch {
+    // Windows ignores POSIX modes; the file still lives in the user's profile.
+  }
+}
+
+/**
+ * Clamp and whitelist user preferences.
+ * @param {Record<string, unknown>} input - Untrusted settings.
+ * @returns {Record<string, unknown>} Clean settings.
+ */
+export function sanitizeSettings(input) {
+  const out = { ...DEFAULT_SETTINGS };
+  const s = input || {};
+  if (typeof s.voiceId === 'string' && /^[a-z0-9_-]{1,64}$/iu.test(s.voiceId)) out.voiceId = s.voiceId;
+  const speed = Number(s.speed);
+  if (Number.isFinite(speed)) out.speed = Math.min(2, Math.max(0.5, speed));
+  for (const k of ['autoSpeak', 'handsFree', 'autoSubmit', 'maskEnabled']) {
+    if (typeof s[k] === 'boolean') out[k] = s[k];
+  }
+  if (STT_ENGINES.has(String(s.sttEngine))) out.sttEngine = String(s.sttEngine);
+  if (THEMES.has(String(s.theme))) out.theme = String(s.theme);
+  const inten = Number(s.maskIntensity);
+  if (Number.isFinite(inten)) out.maskIntensity = Math.min(1, Math.max(0.2, inten));
+  if (typeof s.language === 'string' && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$/u.test(s.language)) out.language = s.language;
+  for (const k of ['vigilUrl', 'godsEyeUrl']) {
+    if (typeof s[k] === 'string' && /^https?:\/\/[^\s"'<>]{1,200}$/u.test(s[k])) out[k] = s[k];
+  }
+  return out;
+}
+
+/**
+ * Resolve a secret: environment first, then the local config.
+ * @param {'fish' | 'openai' | 'groq' | 'whisperUrl'} name - Key name.
+ * @param {Record<string, string>} [keys] - Stored keys.
+ * @returns {{ value: string, source: 'env' | 'config' | 'none' }}
+ */
+export function resolveKey(name, keys = loadConfig().keys) {
+  const envName = {
+    fish: 'FISH_AUDIO_API_KEY',
+    openai: 'OPENAI_API_KEY',
+    groq: 'GROQ_API_KEY',
+    whisperUrl: 'CHAPPA_WHISPER_URL',
+  }[name];
+  const env = envName ? String(process.env[envName] || '').trim() : '';
+  if (env) return { value: env, source: 'env' };
+  if (name === 'fish' && String(process.env.FISH_API_KEY || '').trim()) {
+    return { value: String(process.env.FISH_API_KEY).trim(), source: 'env' };
+  }
+  const stored = String(keys?.[name] || '').trim();
+  if (stored) return { value: stored, source: 'config' };
+  return { value: '', source: 'none' };
+}
+
+/**
+ * All voices: presets first, then Voice Studio custom/cloned voices.
+ * @param {Array<Record<string, string>>} [custom] - Stored custom voices.
+ * @returns {Array<Record<string, unknown>>}
+ */
+export function listVoices(custom = loadConfig().voices) {
+  return [
+    ...VOICE_PRESETS.map((p) => ({ ...p, kind: 'preset' })),
+    ...custom.map((v) => ({
+      id: v.id,
+      name: v.name,
+      fishId: v.fishId,
+      edgeVoice: 'en-US-GuyNeural',
+      browser: { pitch: 1, rate: 1, lang: 'en-US' },
+      note: v.note || (v.cloned ? 'Cloned in Voice Studio.' : 'Custom Fish Audio voice.'),
+      kind: v.cloned ? 'cloned' : 'custom',
+    })),
+  ];
+}
+
+/**
+ * Find a voice by id, falling back to the first preset.
+ * @param {string} id - Voice id.
+ * @param {Array<Record<string, string>>} [custom] - Stored custom voices.
+ */
+export function findVoice(id, custom) {
+  const all = listVoices(custom);
+  return all.find((v) => v.id === id) || all[0];
+}
+
+/**
+ * Strip markdown, code and URLs so replies sound natural when spoken.
+ * @param {string} text - Raw assistant text.
+ * @returns {string} Speakable text (max 3000 chars).
+ */
+export function speakableText(text) {
+  return String(text || '')
+    .replace(/```[\s\S]*?```/gu, ' (code omitted) ')
+    .replace(/`([^`]{1,60})`/gu, '$1')
+    .replace(/`[^`]*`/gu, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/gu, ' ')
+    .replace(/\[([^\]]+)\]\([^)]*\)/gu, '$1')
+    .replace(/https?:\/\/\S+/gu, ' link ')
+    .replace(/^\s{0,3}#{1,6}\s+/gmu, '')
+    .replace(/^\s*[-*+]\s+/gmu, '')
+    .replace(/^\s*\|.*\|\s*$/gmu, ' ')
+    .replace(/[*_~>#]+/gu, '')
+    .replace(/\s+/gu, ' ')
+    .trim()
+    .slice(0, MAX_TTS_CHARS);
+}
+
+class VoiceError extends Error {
+  /**
+   * @param {string} message - Human readable reason.
+   * @param {number} [status] - Suggested HTTP status.
+   */
+  constructor(message, status = 400) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/**
+ * Synthesize speech with Fish Audio, trying each model in {@link FISH_MODELS}.
+ * @param {{ text: string, fishId: string, speed?: number, key: string, fetchImpl?: typeof fetch }} opts
+ * @returns {Promise<{ audio: Buffer, model: string }>} MP3 bytes and the model that answered.
+ */
+export async function fishSpeak({ text, fishId, speed = 1, key, fetchImpl = fetch }) {
+  if (!key) throw new VoiceError('Fish Audio API key is not configured', 424);
+  if (!FISH_ID_RE.test(String(fishId || ''))) throw new VoiceError('Invalid Fish Audio voice id');
+  const body = JSON.stringify({
+    text,
+    reference_id: fishId,
+    format: 'mp3',
+    mp3_bitrate: 128,
+    latency: 'balanced',
+    temperature: 0.7,
+    top_p: 0.7,
+    chunk_length: 200,
+    normalize: true,
+    condition_on_previous_chunks: true,
+    prosody: { speed: Math.min(2, Math.max(0.5, Number(speed) || 1)), volume: 0, normalize_loudness: true },
+  });
+  let lastError = null;
+  for (const model of FISH_MODELS) {
+    try {
+      const res = await fetchImpl(`${FISH_API}/v1/tts`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${key}`,
+          'content-type': 'application/json',
+          accept: 'audio/mpeg',
+          model,
+        },
+        body,
+        signal: AbortSignal.timeout(45_000),
+      });
+      if (res.status === 401 || res.status === 402) {
+        throw new VoiceError(`Fish Audio rejected the request (${res.status}${res.status === 402 ? ': no credit' : ': bad key'})`, res.status === 401 ? 401 : 402);
+      }
+      if (!res.ok) {
+        lastError = new VoiceError(`Fish Audio ${model} answered ${res.status}`, 502);
+        continue;
+      }
+      const audio = Buffer.from(await res.arrayBuffer());
+      if (audio.length < 64) {
+        lastError = new VoiceError(`Fish Audio ${model} returned no audio`, 502);
+        continue;
+      }
+      return { audio, model };
+    } catch (err) {
+      if (err instanceof VoiceError && (err.status === 401 || err.status === 402)) throw err;
+      lastError = err;
+    }
+  }
+  throw lastError instanceof VoiceError ? lastError : new VoiceError(`Fish Audio failed: ${lastError?.message || 'unknown error'}`, 502);
+}
+
+let edgeProbe = null;
+
+/** @returns {Promise<string>} Path/name of an `edge-tts` CLI on PATH, or '' if none. */
+export function detectEdgeTts() {
+  if (edgeProbe) return edgeProbe;
+  edgeProbe = new Promise((resolve) => {
+    const bin = process.env.CHAPPA_EDGE_TTS || 'edge-tts';
+    let done = false;
+    const finish = (v) => {
+      if (!done) {
+        done = true;
+        resolve(v);
+      }
+    };
+    try {
+      const child = spawn(bin, ['--help'], { stdio: 'ignore' });
+      child.on('error', () => finish(''));
+      child.on('exit', (code) => finish(code === 0 ? bin : ''));
+      setTimeout(() => {
+        child.kill();
+        finish('');
+      }, 4000).unref();
+    } catch {
+      // spawn can throw synchronously on some platforms when the binary is absent.
+      finish('');
+    }
+  });
+  return edgeProbe;
+}
+
+/**
+ * Synthesize with the free Microsoft Edge voices through the optional `edge-tts` CLI.
+ * @param {{ text: string, voice: string, rate?: number, pitch?: number, bin: string }} opts
+ * @returns {Promise<Buffer>} MP3 bytes.
+ */
+export function edgeSpeak({ text, voice, rate = 0, pitch = 0, bin }) {
+  const v = EDGE_VOICE_RE.test(voice) ? voice : 'en-GB-RyanNeural';
+  const r = `${rate >= 0 ? '+' : ''}${Math.round(rate)}%`;
+  const p = `${pitch >= 0 ? '+' : ''}${Math.round(pitch)}Hz`;
+  return new Promise((resolve, reject) => {
+    const child = spawn(bin, ['--voice', v, `--rate=${r}`, `--pitch=${p}`, '--text', text, '--write-media', '-'], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const chunks = [];
+    let err = '';
+    child.stdout.on('data', (c) => chunks.push(c));
+    child.stderr.on('data', (c) => {
+      err += c;
+    });
+    child.on('error', reject);
+    child.on('exit', (code) => {
+      const audio = Buffer.concat(chunks);
+      if (code === 0 && audio.length > 64) resolve(audio);
+      else reject(new VoiceError(`edge-tts failed: ${err.slice(0, 200) || code}`, 502));
+    });
+    setTimeout(() => child.kill(), 60_000).unref();
+  });
+}
+
+/**
+ * Pick the STT engine that will run for `requested`, given which keys exist.
+ * @param {string} requested - Settings engine (`auto` or a specific engine).
+ * @param {Record<string, string>} keys - Stored keys.
+ * @returns {string} One of fish/openai/groq/local/browser.
+ */
+export function chooseSttEngine(requested, keys) {
+  const has = (n) => resolveKey(n, keys).value !== '';
+  if (requested && requested !== 'auto') return requested;
+  if (has('whisperUrl')) return 'local';
+  if (has('groq')) return 'groq';
+  if (has('openai')) return 'openai';
+  if (has('fish')) return 'fish';
+  return 'browser';
+}
+
+/**
+ * Transcribe recorded audio on the server.
+ * @param {{ audio: Buffer, mime: string, engine: string, keys: Record<string, string>, language?: string, fetchImpl?: typeof fetch }} opts
+ * @returns {Promise<{ text: string, engine: string }>}
+ */
+export async function transcribe({ audio, mime, engine, keys, language = 'en', fetchImpl = fetch }) {
+  if (!audio?.length) throw new VoiceError('No audio received');
+  const ext = /ogg/u.test(mime) ? 'ogg' : /wav/u.test(mime) ? 'wav' : /mp4|m4a|aac/u.test(mime) ? 'm4a' : /mpeg|mp3/u.test(mime) ? 'mp3' : 'webm';
+  const file = new Blob([audio], { type: mime || 'audio/webm' });
+  const lang = String(language || 'en').split('-')[0];
+
+  if (engine === 'fish') {
+    const key = resolveKey('fish', keys).value;
+    if (!key) throw new VoiceError('Fish Audio API key is not configured', 424);
+    const form = new FormData();
+    form.append('audio', file, `speech.${ext}`);
+    form.append('language', lang);
+    form.append('ignore_timestamps', 'true');
+    const res = await fetchImpl(`${FISH_API}/v1/asr`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${key}` },
+      body: form,
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (!res.ok) throw new VoiceError(`Fish Audio ASR answered ${res.status}`, 502);
+    const json = await res.json();
+    return { text: String(json.text || '').trim(), engine };
+  }
+
+  const targets = {
+    openai: { base: 'https://api.openai.com/v1', key: resolveKey('openai', keys).value, model: 'whisper-1' },
+    groq: { base: 'https://api.groq.com/openai/v1', key: resolveKey('groq', keys).value, model: 'whisper-large-v3-turbo' },
+    local: { base: resolveKey('whisperUrl', keys).value.replace(/\/+$/u, ''), key: '', model: process.env.CHAPPA_WHISPER_MODEL || 'whisper-1' },
+  };
+  const t = targets[engine];
+  if (!t) throw new VoiceError(`STT engine "${engine}" runs in the browser, not on the server`, 409);
+  if (engine !== 'local' && !t.key) throw new VoiceError(`${engine} API key is not configured`, 424);
+  if (engine === 'local' && !/^https?:\/\//u.test(t.base)) throw new VoiceError('Local Whisper URL is not configured', 424);
+  const form = new FormData();
+  form.append('file', file, `speech.${ext}`);
+  form.append('model', t.model);
+  form.append('language', lang);
+  form.append('response_format', 'json');
+  const res = await fetchImpl(`${t.base}/audio/transcriptions`, {
+    method: 'POST',
+    headers: t.key ? { authorization: `Bearer ${t.key}` } : {},
+    body: form,
+    signal: AbortSignal.timeout(90_000),
+  });
+  if (!res.ok) throw new VoiceError(`${engine} transcription answered ${res.status}`, 502);
+  const json = await res.json();
+  return { text: String(json.text || '').trim(), engine };
+}
+
+/**
+ * Clone a voice on Fish Audio from one recorded/uploaded sample.
+ * @param {{ audio: Buffer, mime: string, name: string, key: string, fetchImpl?: typeof fetch }} opts
+ * @returns {Promise<string>} The new Fish model id.
+ */
+export async function fishClone({ audio, mime, name, key, fetchImpl = fetch }) {
+  if (!key) throw new VoiceError('Fish Audio API key is not configured', 424);
+  if (!audio?.length) throw new VoiceError('No voice sample received');
+  const form = new FormData();
+  form.append('type', 'tts');
+  form.append('train_mode', 'fast');
+  form.append('visibility', 'private');
+  form.append('title', name);
+  form.append('enhance_audio_quality', 'true');
+  form.append('voices', new Blob([audio], { type: mime || 'audio/webm' }), 'sample.webm');
+  const res = await fetchImpl(`${FISH_API}/model`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${key}` },
+    body: form,
+    signal: AbortSignal.timeout(120_000),
+  });
+  if (!res.ok) throw new VoiceError(`Fish Audio clone answered ${res.status}`, 502);
+  const json = await res.json();
+  const id = String(json._id || json.id || '');
+  if (!FISH_ID_RE.test(id)) throw new VoiceError('Fish Audio did not return a model id', 502);
+  return id;
+}
+
+// --- HTTP plumbing ------------------------------------------------------------------------------
+
+function sendJson(res, status, data) {
+  const body = JSON.stringify(data);
+  res.statusCode = status;
+  res.setHeader('content-type', 'application/json; charset=utf-8');
+  res.setHeader('cache-control', 'no-store');
+  res.end(body);
+}
+
+function readBody(req, limit = MAX_AUDIO_BYTES) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > limit) {
+        reject(new VoiceError('Request body too large', 413));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
+async function readJson(req) {
+  const raw = await readBody(req, 256 * 1024);
+  if (!raw.length) return {};
+  try {
+    return JSON.parse(raw.toString('utf8'));
+  } catch {
+    throw new VoiceError('Body must be JSON');
+  }
+}
+
+const ASSETS = {
+  'chappa-core.js': 'application/javascript; charset=utf-8',
+  'chappa-core.css': 'text/css; charset=utf-8',
+  'theme.css': 'text/css; charset=utf-8',
+  'demo.html': 'text/html; charset=utf-8',
+};
+
+/**
+ * Read one client asset from disk.
+ * @param {string} name - Asset file name inside `client/`.
+ * @returns {string} File content.
+ */
+export function readAsset(name) {
+  return readFileSync(path.join(CLIENT_DIR, name), 'utf8');
+}
+
+/**
+ * Public status: which engines can run, never any secret.
+ * @returns {Promise<Record<string, unknown>>}
+ */
+export async function getStatus() {
+  const cfg = loadConfig();
+  const fish = resolveKey('fish', cfg.keys);
+  const edge = await detectEdgeTts();
+  return {
+    ok: true,
+    name: '@chappa/core',
+    settings: cfg.settings,
+    voices: listVoices(cfg.voices),
+    tts: {
+      fish: { keySet: fish.value !== '', source: fish.source },
+      edgeTts: Boolean(edge),
+      browserFallback: true,
+    },
+    stt: {
+      active: chooseSttEngine(cfg.settings.sttEngine, cfg.keys),
+      fish: fish.value !== '',
+      openai: resolveKey('openai', cfg.keys).value !== '',
+      groq: resolveKey('groq', cfg.keys).value !== '',
+      local: resolveKey('whisperUrl', cfg.keys).value !== '',
+      browser: true,
+    },
+    configFile: configFile(),
+  };
+}
+
+/**
+ * Create the `/chappa-core/*` request handler.
+ * @param {{ basePath?: string, canWrite?: (req: any, peer: any) => boolean, fetchImpl?: typeof fetch }} [opts]
+ * @returns {(req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse, peer?: any) => Promise<boolean>}
+ *   Resolves true when the request was handled.
+ */
+export function createChappaCoreHandler(opts = {}) {
+  const base = opts.basePath || BASE_PATH;
+  const canWrite = opts.canWrite || (() => true);
+  const fetchImpl = opts.fetchImpl || fetch;
+
+  return async function handle(req, res, peer) {
+    const url = new URL(String(req.url || '/'), 'http://localhost');
+    if (url.pathname !== base && !url.pathname.startsWith(`${base}/`)) return false;
+    const sub = url.pathname.slice(base.length) || '/';
+    const method = String(req.method || 'GET').toUpperCase();
+    const write = () => {
+      if (!canWrite(req, peer)) throw new VoiceError('Owner access required', 403);
+    };
+
+    try {
+      if (method === 'GET' && (sub === '/' || sub === '/demo')) {
+        res.statusCode = 200;
+        res.setHeader('content-type', ASSETS['demo.html']);
+        res.end(readAsset('demo.html'));
+        return true;
+      }
+      if (method === 'GET' && sub.startsWith('/assets/')) {
+        const name = sub.slice('/assets/'.length);
+        if (!Object.hasOwn(ASSETS, name)) {
+          sendJson(res, 404, { ok: false, error: 'not found' });
+          return true;
+        }
+        res.statusCode = 200;
+        res.setHeader('content-type', ASSETS[name]);
+        res.setHeader('cache-control', 'no-cache');
+        res.end(readAsset(name));
+        return true;
+      }
+      if (method === 'GET' && sub === '/api/status') {
+        sendJson(res, 200, await getStatus());
+        return true;
+      }
+      if (method === 'GET' && sub === '/api/voices') {
+        sendJson(res, 200, { ok: true, voices: listVoices() });
+        return true;
+      }
+      if (sub === '/api/settings' && method === 'GET') {
+        sendJson(res, 200, { ok: true, settings: loadConfig().settings });
+        return true;
+      }
+      if (sub === '/api/settings' && method === 'POST') {
+        write();
+        const body = await readJson(req);
+        const cfg = loadConfig();
+        cfg.settings = sanitizeSettings({ ...cfg.settings, ...(body.settings || {}) });
+        const k = body.keys || {};
+        for (const name of ['fish', 'openai', 'groq', 'whisperUrl']) {
+          if (typeof k[name] !== 'string') continue;
+          const v = k[name].trim();
+          if (v === '') delete cfg.keys[name];
+          else if (name === 'whisperUrl' && !/^https?:\/\/[^\s"'<>]{1,200}$/u.test(v)) throw new VoiceError('Whisper URL must be http(s)');
+          else if (v.length > 512) throw new VoiceError('Key too long');
+          else cfg.keys[name] = v;
+        }
+        saveConfig(cfg);
+        sendJson(res, 200, { ok: true, status: await getStatus() });
+        return true;
+      }
+      if (sub === '/api/tts' && method === 'POST') {
+        const body = await readJson(req);
+        const cfg = loadConfig();
+        const text = speakableText(body.text);
+        if (!text) throw new VoiceError('Nothing to say');
+        const voice = findVoice(String(body.voiceId || cfg.settings.voiceId), cfg.voices);
+        const speed = Number(body.speed || cfg.settings.speed || 1);
+        const fishKey = resolveKey('fish', cfg.keys).value;
+        let fishError = '';
+        if (fishKey && voice.fishId) {
+          try {
+            const { audio, model } = await fishSpeak({ text, fishId: voice.fishId, speed, key: fishKey, fetchImpl });
+            res.statusCode = 200;
+            res.setHeader('content-type', 'audio/mpeg');
+            res.setHeader('cache-control', 'no-store');
+            res.setHeader('x-chappa-engine', `fish:${model}`);
+            res.setHeader('x-chappa-voice', voice.id);
+            res.end(audio);
+            return true;
+          } catch (err) {
+            fishError = err.message;
+          }
+        }
+        const edge = await detectEdgeTts();
+        if (edge) {
+          try {
+            const audio = await edgeSpeak({
+              text,
+              voice: voice.edgeVoice,
+              rate: (voice.edgeRate || 0) + Math.round((speed - 1) * 100),
+              pitch: voice.edgePitch || 0,
+              bin: edge,
+            });
+            res.statusCode = 200;
+            res.setHeader('content-type', 'audio/mpeg');
+            res.setHeader('cache-control', 'no-store');
+            res.setHeader('x-chappa-engine', 'edge-tts');
+            res.setHeader('x-chappa-voice', voice.id);
+            res.end(audio);
+            return true;
+          } catch (err) {
+            fishError = fishError || err.message;
+          }
+        }
+        sendJson(res, 200, {
+          ok: false,
+          fallback: 'browser',
+          voice: { id: voice.id, name: voice.name, browser: voice.browser },
+          text,
+          reason: fishError || (fishKey ? 'No server voice answered' : 'No FISH_AUDIO_API_KEY set yet; using the browser voice'),
+        });
+        return true;
+      }
+      if (sub === '/api/stt' && method === 'POST') {
+        const cfg = loadConfig();
+        const engine = chooseSttEngine(String(url.searchParams.get('engine') || cfg.settings.sttEngine), cfg.keys);
+        if (engine === 'browser') {
+          sendJson(res, 200, { ok: false, fallback: 'browser', reason: 'No server speech-to-text key or Whisper URL configured' });
+          return true;
+        }
+        const audio = await readBody(req);
+        const out = await transcribe({
+          audio,
+          mime: String(req.headers['content-type'] || 'audio/webm'),
+          engine,
+          keys: cfg.keys,
+          language: cfg.settings.language,
+          fetchImpl,
+        });
+        sendJson(res, 200, { ok: true, ...out });
+        return true;
+      }
+      if (sub === '/api/voice-studio/voices' && method === 'POST') {
+        write();
+        const body = await readJson(req);
+        const name = String(body.name || '').trim().slice(0, 40);
+        const fishId = String(body.fishId || '').trim().replace(/^https?:\/\/fish\.audio\/m\//u, '').replace(/\/+$/u, '');
+        if (!name) throw new VoiceError('Voice name is required');
+        if (!FISH_ID_RE.test(fishId)) throw new VoiceError('Paste a Fish Audio voice id or fish.audio/m/<id> link');
+        const cfg = loadConfig();
+        const id = `v-${randomBytes(5).toString('hex')}`;
+        cfg.voices.push({ id, name, fishId, note: String(body.note || '').slice(0, 120) });
+        saveConfig(cfg);
+        sendJson(res, 200, { ok: true, id, voices: listVoices(cfg.voices) });
+        return true;
+      }
+      if (sub.startsWith('/api/voice-studio/voices/') && method === 'DELETE') {
+        write();
+        const id = sub.slice('/api/voice-studio/voices/'.length);
+        const cfg = loadConfig();
+        cfg.voices = cfg.voices.filter((v) => v.id !== id);
+        if (cfg.settings.voiceId === id) cfg.settings.voiceId = DEFAULT_SETTINGS.voiceId;
+        saveConfig(cfg);
+        sendJson(res, 200, { ok: true, voices: listVoices(cfg.voices) });
+        return true;
+      }
+      if (sub === '/api/voice-studio/clone' && method === 'POST') {
+        write();
+        const cfg = loadConfig();
+        const name = String(url.searchParams.get('name') || 'My voice').trim().slice(0, 40) || 'My voice';
+        const audio = await readBody(req);
+        const fishId = await fishClone({
+          audio,
+          mime: String(req.headers['content-type'] || 'audio/webm'),
+          name,
+          key: resolveKey('fish', cfg.keys).value,
+          fetchImpl,
+        });
+        const id = `v-${randomBytes(5).toString('hex')}`;
+        cfg.voices.push({ id, name, fishId, cloned: true });
+        saveConfig(cfg);
+        sendJson(res, 200, { ok: true, id, fishId, voices: listVoices(cfg.voices) });
+        return true;
+      }
+      sendJson(res, 404, { ok: false, error: 'not found' });
+      return true;
+    } catch (err) {
+      const status = err instanceof VoiceError ? err.status : 500;
+      sendJson(res, status, { ok: false, error: err.message || 'error' });
+      return true;
+    }
+  };
+}
+
+/** @returns {boolean} True when a client asset bundle is present next to this module. */
+export function assetsPresent() {
+  return Object.keys(ASSETS).every((n) => existsSync(path.join(CLIENT_DIR, n)));
+}

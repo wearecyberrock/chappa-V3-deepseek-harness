@@ -1,0 +1,13 @@
+# @chappa/core DeepSeek Harness bundle patch.
+#
+# Install with:
+#   dsh plugin --profile desktop add ./plugins/chappa-core
+#   dsh plugin --profile web add ./plugins/chappa-core
+#
+# Or run ./install.sh (Linux/macOS/WSL) / .\install.ps1 (Windows).
+- insert:
+    - id: chappa-core
+      name: '@chappa/core'
+      config:
+        basePath: /chappa-core
+        theme: crimson

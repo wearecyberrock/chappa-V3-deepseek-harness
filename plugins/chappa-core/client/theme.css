@@ -1,0 +1,102 @@
+/* Chappa Core theme for DeepSeek Harness (@chappa/core).
+ * Overrides DeepSeek Harness's own --dsw-alias-* tokens, so every built-in screen follows it.
+ * Switch with html[data-chappa-theme] = crimson | cyan | matrix | graphite | off (set by chappa-core.js). */
+
+html[data-chappa-theme="crimson"] { --chappa-accent: #ff2340; --chappa-accent-2: #ff6b7d; --chappa-accent-rgb: 255, 35, 64; --chappa-bg: #050507; --chappa-glow: 1; }
+html[data-chappa-theme="cyan"] { --chappa-accent: #19d3ff; --chappa-accent-2: #8ae9ff; --chappa-accent-rgb: 25, 211, 255; --chappa-bg: #03070b; --chappa-glow: 1; }
+html[data-chappa-theme="matrix"] { --chappa-accent: #22ff7a; --chappa-accent-2: #9dffc4; --chappa-accent-rgb: 34, 255, 122; --chappa-bg: #020604; --chappa-glow: 1; }
+html[data-chappa-theme="graphite"] { --chappa-accent: #4c8dff; --chappa-accent-2: #9bbcff; --chappa-accent-rgb: 76, 141, 255; --chappa-bg: #15171b; --chappa-glow: 0; }
+
+html[data-chappa-theme]:not([data-chappa-theme="off"]) { color-scheme: dark; background: var(--chappa-bg); }
+
+html[data-chappa-theme]:not([data-chappa-theme="off"]) body,
+html[data-chappa-theme]:not([data-chappa-theme="off"]) body[data-ds-dark-theme] {
+  --dsw-alias-bg-base: var(--chappa-bg);
+  --dsw-alias-bg-document-preview: var(--chappa-bg);
+  --dsw-alias-bg-layer-1: rgba(14, 15, 20, 0.94);
+  --dsw-alias-bg-layer-2: rgba(20, 21, 28, 0.96);
+  --dsw-alias-bg-layer-3: rgba(28, 30, 38, 0.97);
+  --dsw-alias-bg-module-platform: rgba(24, 26, 33, 0.96);
+  --dsw-alias-bg-overlay: #2a2d36;
+  --dsw-alias-bg-multi-select: rgba(var(--chappa-accent-rgb), 0.14);
+  --dsw-alias-bg-document-selection: rgba(var(--chappa-accent-rgb), 0.32);
+  --dsw-alias-bg-skeleton: rgba(255, 255, 255, 0.07);
+  --dsw-alias-label-primary: #eef0f4;
+  --dsw-alias-label-primary-dimmed: #d6d9e0;
+  --dsw-alias-label-secondary: #a8adb8;
+  --dsw-alias-label-tertiary: #7d828e;
+  --dsw-alias-label-caption: #6c717c;
+  --dsw-alias-label-dimmed: #545864;
+  --dsw-alias-label-on-color: #ffffff;
+  --dsw-alias-label-primary-inverted: #ffffff;
+  --dsw-alias-label-primary-foreground: #ffffff;
+  --dsw-alias-label-document-preview: #c3c7d0;
+  --dsw-alias-border-l1: rgba(var(--chappa-accent-rgb), 0.10);
+  --dsw-alias-border-l2: rgba(var(--chappa-accent-rgb), 0.16);
+  --dsw-alias-border-l3: rgba(var(--chappa-accent-rgb), 0.24);
+  --dsw-alias-border-l4: rgba(var(--chappa-accent-rgb), 0.32);
+  --dsw-alias-border-selected: var(--chappa-accent);
+  --dsw-alias-border-inverted: rgba(255, 255, 255, 0.06);
+  --dsw-alias-border-inverted2: rgba(255, 255, 255, 0.09);
+  --dsw-alias-brand-primary: var(--chappa-accent);
+  --dsw-alias-brand-text: var(--chappa-accent-2);
+  --dsw-alias-brand-primary-invert: #0b0c10;
+  --dsw-alias-brand-primary-new-colorprimary-new-color: var(--chappa-accent);
+  --dsw-alias-button-primary-fill: var(--chappa-accent);
+  --dsw-alias-button-primary-hover: var(--chappa-accent-2);
+  --dsw-alias-button-primary-dimmed: rgba(var(--chappa-accent-rgb), 0.18);
+  --dsw-alias-button-info-fill: var(--chappa-accent);
+  --dsw-alias-button-info-hover: var(--chappa-accent-2);
+  --dsw-alias-button-elevated-fill: rgba(30, 32, 40, 0.96);
+  --dsw-alias-button-floating-fill: rgba(26, 28, 35, 0.96);
+  --dsw-alias-button-floating-hover: rgba(40, 42, 52, 0.96);
+  --dsw-alias-interactive-bg-hover: rgba(var(--chappa-accent-rgb), 0.08);
+  --dsw-alias-interactive-bg-hover-accent: rgba(var(--chappa-accent-rgb), 0.14);
+  --dsw-alias-interactive-bg-active: rgba(var(--chappa-accent-rgb), 0.16);
+  --dsw-alias-interactive-bg-hover-solid: #20222a;
+  --dsw-alias-card-fill: rgba(22, 23, 30, 0.92);
+  --dsw-alias-card-fill-hover: rgba(30, 32, 40, 0.94);
+  --dsw-alias-markdown-code-block: rgba(10, 11, 15, 0.96);
+  --dsw-alias-markdown-code-block-banner: rgba(18, 19, 25, 0.98);
+  --dsw-alias-markdown-inline-code: rgba(var(--chappa-accent-rgb), 0.12);
+  --dsw-alias-link: var(--chappa-accent-2);
+  --dsw-alias-state-business-primary: var(--chappa-accent);
+  --dsw-alias-trajectory-accent: var(--chappa-accent);
+  --dsw-alias-toast-bg: #1d1f27;
+  --dsw-alias-toast-action: var(--chappa-accent-2);
+  --dsw-alias-tooltip-bg: #1d1f27;
+  --dsw-alias-hovercard-bg: #1d1f27;
+  --dsw-alias-scrollbar-bg-l1: rgba(var(--chappa-accent-rgb), 0.22);
+  --dsw-alias-scrollbar-bg-l2: rgba(var(--chappa-accent-rgb), 0.22);
+  --dsw-alias-scrollbar-hover-l1: rgba(var(--chappa-accent-rgb), 0.4);
+  --dsw-alias-scrollbar-hover-l2: rgba(var(--chappa-accent-rgb), 0.4);
+  --dsw-alias-turn-trigger-bg: rgba(var(--chappa-accent-rgb), 0.07);
+  --dsw-alias-menu-group-header-fill: rgba(18, 19, 25, 0.96);
+  background-color: var(--chappa-bg);
+  background-image:
+    radial-gradient(1200px 700px at 78% -10%, rgba(var(--chappa-accent-rgb), calc(0.13 * var(--chappa-glow))), transparent 60%),
+    radial-gradient(900px 600px at -10% 110%, rgba(var(--chappa-accent-rgb), calc(0.08 * var(--chappa-glow))), transparent 60%),
+    linear-gradient(rgba(var(--chappa-accent-rgb), calc(0.035 * var(--chappa-glow))) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(var(--chappa-accent-rgb), calc(0.035 * var(--chappa-glow))) 1px, transparent 1px);
+  background-size: auto, auto, 44px 44px, 44px 44px;
+  background-attachment: fixed;
+  color: var(--dsw-alias-label-primary);
+}
+
+html[data-chappa-theme]:not([data-chappa-theme="off"]) ::selection { background: rgba(var(--chappa-accent-rgb), 0.35); }
+
+/* Composer: glowing glass edge, like the Assimilis Core prompt bar. */
+html[data-chappa-theme]:not([data-chappa-theme="off"]) [data-lexical-editor="true"] { caret-color: var(--chappa-accent); }
+html[data-chappa-theme]:not([data-chappa-theme="off"]) [data-composer-card] {
+  box-shadow: 0 0 0 1px rgba(var(--chappa-accent-rgb), 0.28), 0 0 calc(26px * var(--chappa-glow)) rgba(var(--chappa-accent-rgb), 0.14);
+  backdrop-filter: blur(10px);
+}
+
+/* Code highlighting follows the accent. */
+html[data-chappa-theme]:not([data-chappa-theme="off"]) body {
+  --shiki-token-keyword: var(--chappa-accent-2);
+  --shiki-token-function: #d7dbe3;
+  --shiki-token-string: #9fe6b8;
+  --shiki-token-constant: #f6c177;
+  --shiki-token-comment: #6c717c;
+}

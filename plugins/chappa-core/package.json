@@ -1,0 +1,44 @@
+{
+  "name": "@chappa/core",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Chappa V2 Crimson OLED HUD, sharply defined 3D binary Hacker Mask, and Assimilis Voice Core (Fish Audio with Ultron/JARVIS/Roamie presets, Voice Studio cloning/management, and back-and-forth Talk-to-Text loop) for DeepSeek Harness.",
+  "type": "module",
+  "main": "./index.js",
+  "icon": "./icon.svg",
+  "exports": {
+    ".": "./index.js",
+    "./voice-core": "./voice_core.mjs",
+    "./server": "./server.mjs",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "files": [
+    "index.js",
+    "voice_core.mjs",
+    "server.mjs",
+    "client",
+    "cordis.patch.yml",
+    "icon.svg",
+    "skills",
+    "install.sh",
+    "install.ps1",
+    "README.md"
+  ],
+  "engines": {
+    "dsh": ">=0.2.0 <0.3.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*"
+  },
+  "scripts": {
+    "start": "node ./server.mjs",
+    "test": "node --test ./test.mjs"
+  }
+}

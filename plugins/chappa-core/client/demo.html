@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en" data-chappa-theme="crimson">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chappa Core — DeepSeek Harness Preview</title>
+  <link rel="stylesheet" href="/chappa-core/assets/theme.css">
+  <link rel="stylesheet" href="/chappa-core/assets/chappa-core.css">
+  <style>
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; font: 400 14px/1.55 system-ui, -apple-system, Segoe UI, sans-serif; }
+    body { display: grid; grid-template-columns: 260px 1fr; overflow: hidden; }
+    aside.dsh-nav {
+      background: var(--dsw-alias-bg-layer-1);
+      border-right: 1px solid var(--dsw-alias-border-l2);
+      padding: 18px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .dsh-brand {
+      display: flex; align-items: center; gap: 10px;
+      padding: 6px 8px 14px; border-bottom: 1px solid var(--dsw-alias-border-l1);
+      font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; font-size: 12px;
+      color: var(--dsw-alias-brand-text);
+    }
+    .dsh-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--dsw-alias-brand-primary); box-shadow: 0 0 12px var(--dsw-alias-brand-primary); }
+    .dsh-item {
+      padding: 9px 11px; border-radius: 10px; font-size: 13px; color: var(--dsw-alias-label-secondary);
+      border: 1px solid transparent;
+    }
+    .dsh-item.active {
+      background: var(--dsw-alias-interactive-bg-active);
+      border-color: var(--dsw-alias-border-l3);
+      color: var(--dsw-alias-label-primary);
+    }
+    main.dsh-main {
+      display: flex; flex-direction: column; height: 100%; overflow: hidden;
+    }
+    header.dsh-top {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 24px; border-bottom: 1px solid var(--dsw-alias-border-l1);
+      background: var(--dsw-alias-bg-layer-1);
+    }
+    header.dsh-top h1 { margin: 0; font-size: 14px; font-weight: 600; color: var(--dsw-alias-label-primary); }
+    .dsh-pill {
+      padding: 4px 10px; border-radius: 999px; font-size: 11px;
+      border: 1px solid var(--dsw-alias-border-l3); color: var(--dsw-alias-brand-text);
+      background: var(--dsw-alias-interactive-bg-hover);
+    }
+    .dsh-feed { flex: 1; overflow: auto; padding: 24px 28px; display: flex; flex-direction: column; gap: 16px; max-width: 820px; }
+    .dsh-user {
+      align-self: flex-end; max-width: 78%;
+      padding: 11px 15px; border-radius: 14px;
+      background: var(--dsw-alias-bg-layer-2); border: 1px solid var(--dsw-alias-border-l2);
+      color: var(--dsw-alias-label-primary);
+    }
+    .dsh-assistant {
+      padding: 14px 16px; border-radius: 14px;
+      background: var(--dsw-alias-card-fill); border: 1px solid var(--dsw-alias-border-l1);
+      color: var(--dsw-alias-label-primary);
+    }
+    .dsh-assistant pre {
+      margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; overflow: auto;
+      background: var(--dsw-alias-markdown-code-block); border: 1px solid var(--dsw-alias-border-l1);
+      font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; color: var(--shiki-token-keyword);
+    }
+    footer.dsh-composer-wrap { padding: 14px 24px 22px; max-width: 820px; width: 100%; }
+    .dsh-composer {
+      display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 14px;
+      background: var(--dsw-alias-bg-layer-2); border: 1px solid var(--dsw-alias-border-l3);
+    }
+    [data-lexical-editor="true"] {
+      flex: 1; min-height: 24px; outline: none; color: var(--dsw-alias-label-primary);
+    }
+    .dsh-send {
+      padding: 7px 14px; border-radius: 10px; border: none; cursor: pointer; font-weight: 600;
+      background: var(--dsw-alias-button-primary-fill); color: var(--dsw-alias-label-on-color);
+    }
+  </style>
+</head>
+<body data-ds-dark-theme="">
+  <aside class="dsh-nav">
+    <div class="dsh-brand"><span class="dsh-dot"></span> DeepSeek · Chappa Core</div>
+    <div class="dsh-item active">SOC Triage · Perimeter Watch</div>
+    <div class="dsh-item">Vigil Incident #402</div>
+    <div class="dsh-item">Threat Intel · CVE-2021-44228</div>
+    <div class="dsh-item">God's Eye View · Live Feeds</div>
+  </aside>
+  <main class="dsh-main">
+    <header class="dsh-top">
+      <h1>SOC Triage · Perimeter Watch</h1>
+      <span class="dsh-pill">Chappa V2 HUD · Fish Audio + Voice Studio</span>
+    </header>
+    <section class="dsh-feed" id="feed">
+      <div class="dsh-user" data-message-bubble="">Check telemetry for suspicious SSH brute-force activity and enrich the top external IP.</div>
+      <div class="dsh-assistant" data-chat-flow-kind="assistant-step" data-chat-turn="1">
+        Perimeter telemetry shows 42 failed SSH attempts from <code>185.220.101.4</code> (flagged as a Tor exit node in Threat Intel). A medium-severity Vigil case has been opened and the source IP is queued for containment.
+        <pre>vigil.create_case(severity="medium", indicator="185.220.101.4", tags=["ssh-bruteforce", "tor-exit"])</pre>
+      </div>
+      <div data-turn-tail="1" data-actions-reveal="always"></div>
+    </section>
+    <footer class="dsh-composer-wrap">
+      <div class="dsh-composer" data-composer-card="">
+        <div data-lexical-editor="true" contenteditable="true" role="textbox" aria-label="Message DeepSeek"></div>
+        <button class="dsh-send" type="button" aria-label="Send">Send</button>
+      </div>
+    </footer>
+  </main>
+  <script>
+    (function () {
+      let turn = 1;
+      const feed = document.getElementById('feed');
+      const editor = document.querySelector('[data-lexical-editor="true"]');
+      const sendBtn = document.querySelector('.dsh-send');
+      function submit() {
+        const text = editor.innerText.trim();
+        if (!text) return;
+        editor.innerText = '';
+        const u = document.createElement('div');
+        u.className = 'dsh-user';
+        u.setAttribute('data-message-bubble', '');
+        u.textContent = text;
+        feed.appendChild(u);
+        turn += 1;
+        const a = document.createElement('div');
+        a.className = 'dsh-assistant';
+        a.setAttribute('data-chat-flow-kind', 'assistant-step');
+        a.setAttribute('data-chat-turn', String(turn));
+        a.setAttribute('data-streaming', 'true');
+        a.textContent = 'Analyzing request...';
+        feed.appendChild(a);
+        setTimeout(() => {
+          a.removeAttribute('data-streaming');
+          a.textContent = `Acknowledged: "${text}". Chappa Core voice loop is live and ready for your next command.`;
+          const tail = document.createElement('div');
+          tail.setAttribute('data-turn-tail', String(turn));
+          tail.setAttribute('data-actions-reveal', 'always');
+          feed.appendChild(tail);
+          feed.scrollTop = feed.scrollHeight;
+        }, 450);
+      }
+      sendBtn.addEventListener('click', submit);
+      editor.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); }
+      });
+    })();
+  </script>
+  <script src="/chappa-core/assets/chappa-core.js"></script>
+</body>
+</html>
