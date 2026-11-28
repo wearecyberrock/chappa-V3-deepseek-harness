@@ -190,12 +190,13 @@ export const TOOLS = [
   },
   {
     name: 'chappa_switch_view',
-    description: "Seamlessly switch the Chappa Core workspace view (`core`, `chat`, `godseye`, `vigil`), set the 3D Hacker Mask state (`IDLE`, `RECON`, `ALERT`, `CONTAINED`), fly God's Eye camera, or dismiss all holograms.",
+    description: "Seamlessly switch the Chappa Core workspace view (`chat`, `core`, `godseye`, `vigil`, `terminal`), set the 3D Hacker Mask state (`IDLE`, `RECON`, `ALERT`, `CONTAINED`), fly God's Eye camera, open the Ops drawer, or dismiss all holograms.",
     inputSchema: {
       type: 'object',
       properties: {
-        view: { type: 'string', enum: ['core', 'chat', 'godseye', 'vigil'] },
+        view: { type: 'string', enum: ['core', 'chat', 'godseye', 'vigil', 'terminal'] },
         maskState: { type: 'string', enum: ['IDLE', 'RECON', 'ALERT', 'CONTAINED'] },
+        openOps: { type: 'boolean' },
         dismissAll: { type: 'boolean' },
         flyTo: {
           type: 'object',
@@ -213,10 +214,42 @@ export const TOOLS = [
       if (args.dismissAll) events.push(pushHudEvent({ type: 'dismiss_panels' }));
       if (args.maskState) events.push(pushHudEvent({ type: 'mask_state', state: String(args.maskState).toUpperCase() }));
       if (args.view) events.push(pushHudEvent({ type: 'switch_view', view: String(args.view) }));
+      if (args.openOps) events.push(pushHudEvent({ type: 'open_ops' }));
       if (args.flyTo && typeof args.flyTo.lat === 'number' && typeof args.flyTo.lon === 'number') {
         events.push(focusGodsEye({ ...args.flyTo, switchView: args.view === 'godseye' }).event);
       }
       return { ok: true, emitted: events.length, godsEyePins: getGodsEyeState().pins.length };
+    },
+  },
+  {
+    name: 'chappa_open_terminal',
+    description: 'Open an interactive streaming shell terminal (Ubuntu/Bash PTY, WSL Ubuntu, or PowerShell) either in the full Terminal workspace or as a floating Assimilis Hologram popup, optionally pre-running an initial command.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        shell: { type: 'string', enum: ['auto', 'ubuntu', 'wsl', 'powershell', 'cmd'], description: 'Preferred shell profile.' },
+        command: { type: 'string', description: 'Optional initial command to run in the terminal.' },
+        asHologram: { type: 'boolean', description: 'Open as a floating hologram window instead of switching to the full Terminal tab.' },
+        title: { type: 'string', description: 'Window title when opened as a hologram.' },
+      },
+    },
+    async handler(args) {
+      if (args.asHologram) {
+        const ev = pushHudEvent({
+          type: 'summon_panel',
+          media: 'terminal',
+          title: String(args.title || 'LIVE TERMINAL · STREAM').slice(0, 96),
+          position: 'center',
+          data: { shell: args.shell || 'auto', command: String(args.command || '') },
+        });
+        return { ok: true, seq: ev.seq, mode: 'hologram' };
+      }
+      const ev = pushHudEvent({
+        type: 'open_terminal',
+        shell: args.shell || 'auto',
+        command: String(args.command || ''),
+      });
+      return { ok: true, seq: ev.seq, mode: 'workspace' };
     },
   },
 ];

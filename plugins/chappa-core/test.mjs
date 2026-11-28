@@ -141,6 +141,7 @@ test('Cordis apply() registers index-inject, webServer prefix route, HUD MCP ser
   assert.ok(table.some((r) => r.kind === 'global' && r.name === '__CHAPPA_CORE__'));
   assert.ok(table.some((r) => r.kind === 'style' && r.text.includes('--dsw-alias-bg-base') && r.text.includes('#cc-holo-stage')));
   assert.ok(table.some((r) => r.kind === 'script-src' && r.src === '/chappa-core/assets/chappa-globe.js'));
+  assert.ok(table.some((r) => r.kind === 'script-src' && r.src === '/chappa-core/assets/chappa-terminal.js'));
   assert.ok(table.some((r) => r.kind === 'script-src' && r.src === '/chappa-core/assets/chappa-holo.js'));
   assert.ok(table.some((r) => r.kind === 'script-src' && r.src === '/chappa-core/assets/chappa-core.js'));
 
@@ -486,6 +487,7 @@ test('live stdio MCP server (hud_mcp.mjs) lists and executes all 5 hologram & Go
       'chappa_godseye_plot',
       'chappa_lookup_email',
       'chappa_switch_view',
+      'chappa_open_terminal',
     ]);
 
     const diagRes = await rpc(3, 'tools/call', {
@@ -504,13 +506,182 @@ test('live stdio MCP server (hud_mcp.mjs) lists and executes all 5 hologram & Go
     });
     assert.equal(plotRes.result.isError, false);
 
+    const termRes = await rpc(5, 'tools/call', {
+      name: 'chappa_open_terminal',
+      arguments: { shell: 'ubuntu', command: 'uname -a', asHologram: true },
+    });
+    assert.equal(termRes.result.isError, false);
+
     const polled = pollHudEvents(0);
-    assert.equal(polled.events.length, 2);
+    assert.equal(polled.events.length, 3);
     assert.equal(polled.events[0].media, 'diagram');
     assert.equal(polled.events[1].type, 'godseye_plot');
+    assert.equal(polled.events[2].media, 'terminal');
     assert.equal(getGodsEyeState().pins.length, 1);
   } finally {
     child.kill('SIGTERM');
+    rmSync(tmpHome, { recursive: true, force: true });
+    if (savedHome === undefined) delete process.env.CHAPPA_HOME;
+    else process.env.CHAPPA_HOME = savedHome;
+  }
+});
+
+test('interactive streaming PTY terminal, reverse proxies, defensive posture check, 315-tool search, hot modules, and update check', async () => {
+  const http = await import('node:http');
+  const tmpHome = mkdtempSync(path.join(os.tmpdir(), 'chappa-v3-ops-test-'));
+  const savedHome = process.env.CHAPPA_HOME;
+  process.env.CHAPPA_HOME = tmpHome;
+
+  // Mock upstream servers for God's Eye View and Vigil AI SOC to verify exact HTML/path rewriting.
+  const mockGods = http.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'DENY' });
+    res.end('<html><head><title>GEV</title></head><body><script src="/assets/app.js"></script></body></html>');
+  });
+  const mockVigil = http.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end('<html><head><base href="/"><meta name="vigil-base-path" content=""></head><body>Vigil Console</body></html>');
+  });
+  await new Promise((r) => mockGods.listen(0, '127.0.0.1', r));
+  await new Promise((r) => mockVigil.listen(0, '127.0.0.1', r));
+  const godsAddr = `http://127.0.0.1:${mockGods.address().port}`;
+  const vigilAddr = `http://127.0.0.1:${mockVigil.address().port}`;
+
+  const mockSupervisor = {
+    resolveGodsEyeLiveUrl: async () => godsAddr,
+    resolveVigilLiveUrl: async () => vigilAddr,
+    startService: async () => ({ ok: true, live: true }),
+    stopService: async () => ({ ok: true }),
+    restartService: async () => ({ ok: true }),
+    getStatus: async () => ({
+      godseye: { live: true, url: godsAddr, installed: true, built: true },
+      vigil: { live: true, url: vigilAddr, installed: true },
+      postgres: { live: true, port: 15432 },
+      redis: { live: false, port: 16379 },
+    }),
+    shutdownAll: () => {},
+  };
+
+  const mockDns = {
+    resolve4: async () => ['140.82.121.4'],
+    resolveMx: async () => [{ priority: 1, exchange: 'aspmx.l.google.com' }],
+    resolveTxt: async (h) => (h.startsWith('_dmarc.') ? [['v=DMARC1; p=reject']] : [['v=spf1 include:_spf.google.com ~all']]),
+  };
+  const mockFetch = async (u) => {
+    if (String(u).includes('api.github.com')) {
+      return new Response(JSON.stringify([{
+        tag_name: 'v3.1.0',
+        name: 'Chappa V3.1.0',
+        html_url: 'https://github.com/wearecyberrock/chappa-V3-deepseek-harness/releases/tag/v3.1.0',
+        published_at: '2026-11-28T18:00:00Z',
+        assets: [{ name: 'Chappa-V3-Setup-3.1.0.exe', size: 120_000_000, browser_download_url: 'https://example.invalid/Chappa-V3-Setup-3.1.0.exe' }],
+      }]), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response('', {
+      status: 200,
+      headers: {
+        'strict-transport-security': 'max-age=31536000',
+        'content-security-policy': "default-src 'self'",
+        'x-frame-options': 'DENY',
+        'x-content-type-options': 'nosniff',
+      },
+    });
+  };
+
+  const srv = await startStandaloneServer({
+    port: 0,
+    supervisor: mockSupervisor,
+    dnsResolver: mockDns,
+    tlsProbe: async () => ({ ok: true, authorized: true, protocol: 'TLSv1.3', issuer: 'DigiCert', validTo: '2027-01-01' }),
+    fetchImpl: mockFetch,
+  });
+  const base = `http://127.0.0.1:${srv.port}/chappa-core`;
+
+  try {
+    // 1. Reverse proxy shims + live HTML rewriting + X-Frame-Options stripping.
+    const gevShim = await (await fetch(`${base}/godseye/__chappa_base.js`)).text();
+    assert.ok(gevShim.includes('window.CESIUM_BASE_URL'));
+    assert.ok(gevShim.includes('chappa:flyTo'));
+
+    const gevPage = await fetch(`${base}/godseye/`);
+    assert.equal(gevPage.status, 200);
+    assert.equal(gevPage.headers.get('x-frame-options'), null);
+    const gevHtml = await gevPage.text();
+    assert.ok(gevHtml.includes('/chappa-core/godseye/__chappa_base.js'));
+    assert.ok(gevHtml.includes('src="/chappa-core/godseye/assets/app.js"'));
+
+    const vigPage = await fetch(`${base}/vigil/cases`);
+    assert.equal(vigPage.status, 200);
+    const vigHtml = await vigPage.text();
+    assert.ok(vigHtml.includes('<base href="/chappa-core/vigil/">'));
+    assert.ok(vigHtml.includes('<meta name="vigil-base-path" content="/chappa-core/vigil">'));
+    assert.ok(vigHtml.includes('/chappa-core/vigil/__chappa_vigil_shim.js'));
+
+    // 2. Interactive Streaming Terminal (real shell PTY spawn -> SSE stream -> command execution -> close).
+    const createRes = await (await fetch(`${base}/api/terminal/sessions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ shell: 'auto' }),
+    })).json();
+    assert.equal(createRes.ok, true);
+    const sid = createRes.session.id;
+    assert.ok(sid.startsWith('term-'));
+
+    const streamCtrl = new AbortController();
+    const streamRes = await fetch(`${base}/api/terminal/sessions/${sid}/stream`, { signal: streamCtrl.signal });
+    assert.equal(streamRes.status, 200);
+    assert.match(streamRes.headers.get('content-type') || '', /text\/event-stream/);
+
+    await fetch(`${base}/api/terminal/sessions/${sid}/input`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ data: 'echo CHAPPA_PTY_STREAM_OK\n' }),
+    });
+
+    const reader = streamRes.body.getReader();
+    const decoder = new TextDecoder();
+    let seen = '';
+    const deadline = Date.now() + 6000;
+    while (Date.now() < deadline && !seen.includes('CHAPPA_PTY_STREAM_OK')) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      seen += decoder.decode(value, { stream: true });
+    }
+    streamCtrl.abort();
+    assert.ok(seen.includes('CHAPPA_PTY_STREAM_OK'), `Expected PTY output, got: ${seen.slice(0, 200)}`);
+
+    const delTerm = await (await fetch(`${base}/api/terminal/sessions/${sid}`, { method: 'DELETE' })).json();
+    assert.equal(delTerm.ok, true);
+
+    // 3. Defensive Posture Check.
+    const posture = await (await fetch(`${base}/api/osint/posture`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ host: 'github.com' }),
+    })).json();
+    assert.equal(posture.ok, true);
+    assert.equal(posture.dossier.grade, 'A');
+    assert.equal(posture.dossier.score, 100);
+
+    // 4. 315-tool HackingTool catalog search.
+    const tools = await (await fetch(`${base}/api/hackingtool/search?q=bloodhound&team=red`)).json();
+    assert.equal(tools.ok, true);
+    assert.equal(tools.stats.tools, 315);
+    assert.ok(tools.tools.some((t) => t.title.toLowerCase().includes('bloodhound')));
+
+    // 5. Hot modules & GitHub Releases semver update check.
+    const mods = await (await fetch(`${base}/api/modules`)).json();
+    assert.equal(mods.ok, true);
+    assert.ok(mods.dir.includes(tmpHome));
+
+    const upd = await (await fetch(`${base}/api/updates/check`)).json();
+    assert.equal(upd.ok, true);
+    assert.equal(upd.updateAvailable, true);
+    assert.equal(upd.latestVersion, '3.1.0');
+    assert.equal(upd.assetName, 'Chappa-V3-Setup-3.1.0.exe');
+  } finally {
+    await srv.close();
+    mockGods.close();
+    mockVigil.close();
     rmSync(tmpHome, { recursive: true, force: true });
     if (savedHome === undefined) delete process.env.CHAPPA_HOME;
     else process.env.CHAPPA_HOME = savedHome;

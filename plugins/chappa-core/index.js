@@ -139,6 +139,7 @@ export function buildIndexInjections(opts = {}) {
     { kind: 'style', text: css },
     { kind: 'script', placement: 'head', text: `document.documentElement.setAttribute('data-chappa-theme', ${themeAttr});` },
     { kind: 'script-src', placement: 'body', src: `${basePath}/assets/chappa-globe.js` },
+    { kind: 'script-src', placement: 'body', src: `${basePath}/assets/chappa-terminal.js` },
     { kind: 'script-src', placement: 'body', src: `${basePath}/assets/chappa-holo.js` },
     { kind: 'script-src', placement: 'body', src: `${basePath}/assets/chappa-core.js` },
   ];
@@ -155,6 +156,9 @@ export function apply(ctx, rawConfig = {}) {
     basePath: config.basePath,
     canWrite: (_req, peer) => !peer || !peer.principal || peer.principal.kind === 'owner',
   });
+  if (typeof ctx.effect === 'function' && typeof handler.dispose === 'function') {
+    ctx.effect(() => () => handler.dispose(), 'chappa-core: runtime supervisor & terminal teardown');
+  }
 
   if (typeof ctx.on === 'function') {
     const disposeInject = ctx.on('webserver/index-inject', (table) => {

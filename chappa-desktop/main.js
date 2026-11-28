@@ -1,0 +1,560 @@
+/**
+ * Chappa V3 Desktop Shell (Electron) — Full DeepSeek Harness + All 6 Chappa V3 Plugins.
+ *
+ * Launches the bundled DeepSeek Harness Web/Desktop Host (`dsh web --no-open --patch <overlay>`)
+ * with all Chappa V3 capabilities pre-mounted (`@chappa/core`, Full God's Eye View 3D Cesium,
+ * Full Vigil AI SOC, Threat Intel, Telemetry Ingest, 315-tool HackingTool catalog, Interactive
+ * Streaming Ubuntu/WSL/PowerShell Terminal, and Assimilis Hologram HUD), plus built-in GitHub
+ * Releases semver auto-update checks modeled after Jahtaria Visa Intelligence.
+ */
+
+const { app, BrowserWindow, Menu, shell, dialog, ipcMain } = require("electron");
+const { spawn, spawnSync } = require("child_process");
+const path = require("path");
+const fs = require("fs");
+const os = require("os");
+const net = require("net");
+const http = require("http");
+const https = require("https");
+
+const REPO_ROOT = path.resolve(__dirname, "..");
+const RELEASES_API =
+  "https://api.github.com/repos/wearecyberrock/chappa-V3-deepseek-harness/releases?per_page=8";
+const RELEASES_PAGE =
+  "https://github.com/wearecyberrock/chappa-V3-deepseek-harness/releases";
+
+let hostProc = null;
+let mainWindow = null;
+let activeAppUrl = "";
+
+function chappaHome() {
+  const dir = process.env.CHAPPA_HOME || path.join(os.homedir(), ".chappa");
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function dshHome() {
+  const dir = process.env.DSH_HOME || path.join(os.homedir(), ".dsh");
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function logsDir() {
+  const dir = path.join(chappaHome(), "logs");
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function parseSemver(tag) {
+  const m = String(tag || "").match(/(\d+)\.(\d+)\.(\d+)/);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [0, 0, 0];
+}
+
+function isNewerVersion(remoteTag, currentVersion) {
+  const r = parseSemver(remoteTag);
+  const c = parseSemver(currentVersion);
+  for (let i = 0; i < 3; i++) {
+    if (r[i] > c[i]) return true;
+    if (r[i] < c[i]) return false;
+  }
+  return false;
+}
+
+function checkForUpdates(manual = false) {
+  const currentVersion = app.getVersion();
+  const req = https.get(
+    RELEASES_API,
+    {
+      headers: {
+        "User-Agent": `Chappa-V3-Desktop/${currentVersion}`,
+        Accept: "application/vnd.github+json",
+      },
+      timeout: 10000,
+    },
+    (res) => {
+      let body = "";
+      res.on("data", (chunk) => (body += chunk));
+      res.on("end", () => {
+        try {
+          if (res.statusCode !== 200) throw new Error(`HTTP ${res.statusCode}`);
+          const list = JSON.parse(body);
+          if (!Array.isArray(list) || !list.length) {
+            throw new Error("No releases published yet");
+          }
+          const newest =
+            list.find(
+              (r) =>
+                !r.draft &&
+                Array.isArray(r.assets) &&
+                r.assets.some((a) =>
+                  String(a.name || "").toLowerCase().endsWith(".exe")
+                )
+            ) || list.find((r) => !r.draft);
+          if (!newest) return;
+          const exeAsset = (newest.assets || []).find((a) =>
+            String(a.name || "").toLowerCase().endsWith(".exe")
+          );
+
+          if (isNewerVersion(newest.tag_name, currentVersion)) {
+            dialog
+              .showMessageBox(mainWindow || undefined, {
+                type: "info",
+                buttons: ["Download Update Now", "Release Notes", "Later"],
+                defaultId: 0,
+                cancelId: 2,
+                title: "Update Available — Chappa V3",
+                message: `Chappa V3 ${newest.tag_name} is available! (Current: v${currentVersion})`,
+                detail:
+                  "Download and run the new Chappa-V3-Setup.exe right over your current install. Your DeepSeek sessions (~/.dsh), Voice keys, PostgreSQL Vigil SOC database, and ~/.chappa modules are preserved automatically.",
+              })
+              .then(({ response }) => {
+                if (response === 0) {
+                  shell.openExternal(
+                    (exeAsset && exeAsset.browser_download_url) ||
+                      newest.html_url ||
+                      RELEASES_PAGE
+                  );
+                } else if (response === 1) {
+                  shell.openExternal(newest.html_url || RELEASES_PAGE);
+                }
+              });
+          } else if (manual) {
+            dialog.showMessageBox(mainWindow || undefined, {
+              type: "info",
+              title: "Chappa V3 is Up to Date",
+              message: `You are running the latest version (v${currentVersion}).`,
+              detail: `Latest release on GitHub: ${newest.tag_name || currentVersion}`,
+            });
+          }
+        } catch (err) {
+          if (manual) {
+            dialog.showMessageBox(mainWindow || undefined, {
+              type: "warning",
+              title: "Update Check Failed",
+              message: "Could not check GitHub Releases right now.",
+              detail: err.message,
+            });
+          }
+        }
+      });
+    }
+  );
+  req.on("error", (err) => {
+    if (manual) {
+      dialog.showMessageBox(mainWindow || undefined, {
+        type: "warning",
+        title: "Update Check Failed",
+        message: "Could not reach GitHub Releases.",
+        detail: err.message,
+      });
+    }
+  });
+}
+
+function findFreePort(preferred) {
+  return new Promise((resolve) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.once("error", () => {
+      const s2 = net.createServer();
+      s2.unref();
+      s2.listen(0, "127.0.0.1", () => {
+        const p = s2.address().port;
+        s2.close(() => resolve(p));
+      });
+    });
+    srv.listen(preferred, "127.0.0.1", () => {
+      const p = srv.address().port;
+      srv.close(() => resolve(p));
+    });
+  });
+}
+
+function resolvePaths() {
+  const isWin = process.platform === "win32";
+  if (app.isPackaged) {
+    const res = process.resourcesPath;
+    const bundledNode = path.join(res, "node", isWin ? "node.exe" : "node");
+    return {
+      nodeBin: fs.existsSync(bundledNode) ? bundledNode : process.execPath,
+      dshDir: path.join(res, "dsh"),
+      dshBin: path.join(res, "dsh", "lib", "bin.js"),
+      pluginsDir: path.join(res, "plugins"),
+    };
+  }
+  return {
+    nodeBin: isWin ? "node.exe" : "node",
+    dshDir: path.join(REPO_ROOT, "apps", "cli"),
+    dshBin: path.join(REPO_ROOT, "apps", "cli", "lib", "bin.js"),
+    pluginsDir: path.join(REPO_ROOT, "plugins"),
+  };
+}
+
+function syncChappaSkills(pluginsDir) {
+  const skillRoot = path.join(dshHome(), "skills");
+  fs.mkdirSync(skillRoot, { recursive: true });
+  const mapping = [
+    ["chappa-core", "chappa-core"],
+    ["gods-eye-view", "gods-eye-view"],
+    ["vigil", "vigil"],
+    ["threat-intel", "threat-intel"],
+    ["telemetry-ingest", "telemetry-ingest"],
+    ["hackingtool", "hackingtool"],
+  ];
+  for (const [pluginName, skillName] of mapping) {
+    const src = path.join(pluginsDir, pluginName, "skills", skillName, "SKILL.md");
+    if (!fs.existsSync(src)) continue;
+    const dstDir = path.join(skillRoot, skillName);
+    fs.mkdirSync(dstDir, { recursive: true });
+    try {
+      fs.copyFileSync(src, path.join(dstDir, "SKILL.md"));
+    } catch {
+      // Non-fatal if user locked the skill file.
+    }
+  }
+}
+
+function writeChappaOverlayYaml() {
+  const overlayPath = path.join(chappaHome(), "chappa-v3-overlay.yml");
+  const yaml = `# Auto-managed by Chappa V3 Desktop — mounts all Chappa V3 capabilities into Full DeepSeek Harness.
+- insert:
+    - id: chappa-core
+      name: '@chappa/core'
+      config:
+        basePath: /chappa-core
+        theme: crimson
+    - id: gods-eye-view
+      name: '@chappa/gods-eye-view'
+      config:
+        toolLoading: on-demand
+        autoStart: true
+        host: 127.0.0.1
+        port: 14173
+        startupTimeoutMs: 60000
+    - id: vigil
+      name: '@chappa/vigil'
+      config:
+        toolLoading: on-demand
+        autoStart: true
+        autoStartWeb: true
+        host: 127.0.0.1
+        port: 16987
+        startupTimeoutMs: 90000
+    - id: threat-intel
+      name: '@chappa/threat-intel'
+      config:
+        toolLoading: on-demand
+        cacheTtlMs: 900000
+        timeoutMs: 10000
+        startupTimeoutMs: 30000
+    - id: telemetry-ingest
+      name: '@chappa/telemetry-ingest'
+      config:
+        toolLoading: on-demand
+        vigilUrl: http://127.0.0.1:16987
+        bridgeUrl: http://127.0.0.1:6988
+        startupTimeoutMs: 30000
+`;
+  fs.writeFileSync(overlayPath, yaml, { encoding: "utf8", mode: 0o600 });
+  return overlayPath;
+}
+
+function probeHttp(url) {
+  return new Promise((resolve) => {
+    const req = http.get(url, (res) => {
+      res.resume();
+      resolve(res.statusCode >= 200 && res.statusCode < 500);
+    });
+    req.on("error", () => resolve(false));
+    req.setTimeout(1200, () => {
+      req.destroy();
+      resolve(false);
+    });
+  });
+}
+
+function buildHostEnv(paths) {
+  const godsDir = path.join(paths.pluginsDir, "gods-eye-view", "app");
+  const vigilDir = path.join(paths.pluginsDir, "vigil", "app");
+  const catalogFile = path.join(paths.pluginsDir, "hackingtool", "tools_catalog.json");
+  const nodeDir = path.dirname(paths.nodeBin);
+  return {
+    ...process.env,
+    PATH: `${nodeDir}${path.delimiter}${process.env.PATH || ""}`,
+    CHAPPA_HOME: chappaHome(),
+    DSH_HOME: dshHome(),
+    CHAPPA_PLUGINS_DIR: paths.pluginsDir,
+    CHAPPA_HACKINGTOOL_CATALOG: catalogFile,
+    GODSEYE_DIR: godsDir,
+    GODSEYE_PORT: process.env.GODSEYE_PORT || "14173",
+    VIGIL_APP_DIR: vigilDir,
+    VIGIL_PORT: process.env.VIGIL_PORT || "16987",
+    CHAPPA_GODSEYE_PORT: process.env.CHAPPA_GODSEYE_PORT || "14173",
+    CHAPPA_VIGIL_PORT: process.env.CHAPPA_VIGIL_PORT || "16987",
+  };
+}
+
+function startFullDeepSeekHarness(paths, port) {
+  return new Promise((resolve, reject) => {
+    const overlayPath = writeChappaOverlayYaml();
+    const logStream = fs.createWriteStream(path.join(logsDir(), "desktop-host.log"), {
+      flags: "a",
+    });
+    const env = buildHostEnv(paths);
+    const args = [
+      paths.dshBin,
+      "web",
+      "--no-open",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      String(port),
+      "--patch",
+      overlayPath,
+    ];
+
+    logStream.write(
+      `\n[${new Date().toISOString()}] Launching Full DeepSeek Harness + Chappa V3: ${paths.nodeBin} ${args.join(" ")}\n`
+    );
+
+    const child = spawn(paths.nodeBin, args, {
+      cwd: paths.dshDir,
+      env,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    hostProc = child;
+
+    let settled = false;
+    let detectedUrl = "";
+    const urlRe = /(https?:\/\/127\.0\.0\.1:\d+\/[^\s"'<>]*)/i;
+
+    const finish = (url) => {
+      if (settled) return;
+      settled = true;
+      clearInterval(poller);
+      clearTimeout(timer);
+      resolve(url);
+    };
+
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      clearInterval(poller);
+      clearTimeout(timer);
+      reject(err);
+    };
+
+    const handleChunk = (buf) => {
+      const txt = buf.toString("utf8");
+      logStream.write(txt);
+      const m = urlRe.exec(txt);
+      if (m && m[1]) {
+        detectedUrl = m[1];
+        finish(detectedUrl);
+      }
+    };
+
+    if (child.stdout) child.stdout.on("data", handleChunk);
+    if (child.stderr) child.stderr.on("data", handleChunk);
+
+    child.once("error", (err) => fail(err));
+    child.once("exit", (code) => {
+      if (!settled) fail(new Error(`DeepSeek Harness exited early with code ${code}`));
+    });
+
+    const fallbackBase = `http://127.0.0.1:${port}/`;
+    const poller = setInterval(async () => {
+      if (detectedUrl) return finish(detectedUrl);
+      if (await probeHttp(`${fallbackBase}chappa-core/api/status`)) {
+        finish(fallbackBase);
+      }
+    }, 600);
+
+    const timer = setTimeout(() => {
+      fail(new Error("Timed out waiting for DeepSeek Harness web server"));
+    }, 45000);
+  });
+}
+
+function startFallbackChappaCore(paths, port) {
+  return new Promise((resolve, reject) => {
+    const serverScript = path.join(paths.pluginsDir, "chappa-core", "server.mjs");
+    const env = {
+      ...buildHostEnv(paths),
+      CHAPPA_CORE_HOST: "127.0.0.1",
+      CHAPPA_CORE_PORT: String(port),
+    };
+    const child = spawn(paths.nodeBin, [serverScript], {
+      cwd: path.dirname(serverScript),
+      env,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    hostProc = child;
+    const target = `http://127.0.0.1:${port}/chappa-core/`;
+    let tries = 40;
+    const tick = async () => {
+      if (await probeHttp(`http://127.0.0.1:${port}/chappa-core/api/status`)) {
+        return resolve(target);
+      }
+      if (--tries <= 0) return reject(new Error("Chappa Core fallback server did not respond"));
+      setTimeout(tick, 300);
+    };
+    child.once("error", reject);
+    tick();
+  });
+}
+
+function runInPage(js) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.executeJavaScript(js).catch(() => {});
+  }
+}
+
+function buildMenu() {
+  const template = [
+    {
+      label: "Chappa V3",
+      submenu: [
+        { label: "Check for Updates...", click: () => checkForUpdates(true) },
+        { type: "separator" },
+        { label: "Open Chappa Data & Modules (~/.chappa)", click: () => shell.openPath(chappaHome()) },
+        { label: "Open DeepSeek Data (~/.dsh)", click: () => shell.openPath(dshHome()) },
+        { label: "Open Host Logs Folder", click: () => shell.openPath(logsDir()) },
+        { type: "separator" },
+        { role: "reload" },
+        { role: "toggleDevTools" },
+        { type: "separator" },
+        { role: "quit" },
+      ],
+    },
+    {
+      label: "Modes",
+      submenu: [
+        { label: "Native DeepSeek Harness", accelerator: "Alt+1", click: () => runInPage("window.ChappaCore && window.ChappaCore.openView('chat')") },
+        { label: "3D Command Core", accelerator: "Alt+C", click: () => runInPage("window.ChappaCore && window.ChappaCore.openView('core')") },
+        { label: "Full God's Eye View (Cesium 3D)", accelerator: "Alt+G", click: () => runInPage("window.ChappaCore && window.ChappaCore.openView('godseye')") },
+        { label: "Full Vigil AI SOC", accelerator: "Alt+S", click: () => runInPage("window.ChappaCore && window.ChappaCore.openView('vigil')") },
+        { label: "Interactive Streaming Terminal", accelerator: "Alt+T", click: () => runInPage("window.ChappaCore && window.ChappaCore.openView('terminal')") },
+        { type: "separator" },
+        { label: "Ops Drawer (315 Tools & Supervisor)", accelerator: "Alt+X", click: () => runInPage("window.ChappaCore && window.ChappaCore.openOps(true)") },
+        { label: "Voice & HUD Studio", accelerator: "Alt+V", click: () => runInPage("window.ChappaCore && window.ChappaCore.openStudio(true)") },
+      ],
+    },
+    {
+      label: "Edit",
+      submenu: [
+        { role: "undo" },
+        { role: "redo" },
+        { type: "separator" },
+        { role: "cut" },
+        { role: "copy" },
+        { role: "paste" },
+        { role: "selectAll" },
+      ],
+    },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+function createWindow() {
+  const iconFile = path.join(
+    __dirname,
+    "build",
+    process.platform === "win32" ? "icon.ico" : "icon.png"
+  );
+  mainWindow = new BrowserWindow({
+    width: 1480,
+    height: 940,
+    minWidth: 1080,
+    minHeight: 720,
+    title: "Chappa V3 — Full DeepSeek Harness · God's Eye · Vigil SOC",
+    icon: fs.existsSync(iconFile) ? iconFile : undefined,
+    backgroundColor: "#060208",
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      plugins: true,
+    },
+  });
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (activeAppUrl && url.startsWith(new URL(activeAppUrl).origin)) {
+      return { action: "allow" };
+    }
+    shell.openExternal(url);
+    return { action: "deny" };
+  });
+
+  mainWindow.loadURL(
+    "data:text/html;charset=utf-8," +
+      encodeURIComponent(`<!doctype html><html><body style="margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 45%,#220714 0%,#060208 72%);color:#f5eef8;font-family:Segoe UI,system-ui,sans-serif;">
+        <div style="font-size:11px;letter-spacing:0.24em;color:#ff6b7d;font-weight:700;margin-bottom:10px;">AGENTSAR // CYBERROCK</div>
+        <div style="font-size:28px;font-weight:800;letter-spacing:0.12em;">CHAPPA V3</div>
+        <div style="font-size:13px;color:#b8a5b4;margin-top:8px;">Booting Full DeepSeek Harness + God's Eye View + Vigil AI SOC + Streaming Terminal...</div>
+        <div style="margin-top:22px;width:220px;height:4px;background:rgba(255,35,64,0.18);border-radius:99px;overflow:hidden;">
+          <div style="width:60%;height:100%;background:linear-gradient(90deg,#ff2340,#c77dff);border-radius:99px;"></div>
+        </div>
+      </body></html>`)
+  );
+}
+
+ipcMain.handle("chappa:check-updates", () => {
+  checkForUpdates(true);
+  return { ok: true };
+});
+ipcMain.handle("chappa:open-folder", (_ev, which) => {
+  shell.openPath(which === "dsh" ? dshHome() : chappaHome());
+  return { ok: true };
+});
+
+app.whenReady().then(async () => {
+  buildMenu();
+  createWindow();
+
+  const paths = resolvePaths();
+  syncChappaSkills(paths.pluginsDir);
+  const port = await findFreePort(Number(process.env.CHAPPA_DESKTOP_PORT || 17380));
+
+  try {
+    if (fs.existsSync(paths.dshBin)) {
+      activeAppUrl = await startFullDeepSeekHarness(paths, port);
+    } else {
+      activeAppUrl = await startFallbackChappaCore(paths, port);
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      await mainWindow.loadURL(activeAppUrl);
+    }
+    setTimeout(() => checkForUpdates(false), 5000);
+  } catch (err) {
+    // Graceful fallback to Chappa Core standalone if full dsh boot failed
+    try {
+      const fbPort = await findFreePort(port + 1);
+      activeAppUrl = await startFallbackChappaCore(paths, fbPort);
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        await mainWindow.loadURL(activeAppUrl);
+      }
+    } catch (fbErr) {
+      dialog.showErrorBox(
+        "Chappa V3 Startup Error",
+        `Primary host failed: ${err.message}\nFallback failed: ${fbErr.message}\n\nCheck logs in ${logsDir()}`
+      );
+    }
+  }
+});
+
+app.on("before-quit", () => {
+  if (hostProc && !hostProc.killed) {
+    try {
+      hostProc.kill("SIGTERM");
+    } catch {
+      // Ignore already-exited host.
+    }
+  }
+});
+
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") app.quit();
+});

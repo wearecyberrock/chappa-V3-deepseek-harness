@@ -764,10 +764,16 @@
     settings: Object.assign({}, DEFAULTS, (window.__CHAPPA_CORE__ && window.__CHAPPA_CORE__.settings) || {}, readLocal()),
     status: null,
     voices: [],
-    services: { vigil: { live: false, url: DEFAULTS.vigilUrl }, godseye: { live: false, url: DEFAULTS.godsEyeUrl } },
+    services: {
+      vigil: { live: false, booting: false, installed: false, url: DEFAULTS.vigilUrl },
+      godseye: { live: false, booting: false, installed: false, url: DEFAULTS.godsEyeUrl },
+      postgres: { live: false, port: 15432 },
+      redis: { live: false, port: 16379 },
+    },
     godsEye: { pins: DEFAULT_PINS.slice(), arcs: DEFAULT_ARCS.slice(), focus: { lat: 34, lon: -42, alt: 1200000, label: 'GLOBAL WATCH' } },
     activeView: 'chat',
-    globeMode: 'holo',
+    globeMode: 'cesium',
+    opsTab: 'runtime',
     canWrite: true,
     hudSeq: -1,
   };
@@ -1346,10 +1352,85 @@
     }
   }
 
+  async function inspectPosture(host) {
+    const target = String(host || '').trim();
+    if (!target) return null;
+    setMaskState('recon');
+    try {
+      const r = await api('/api/osint/posture', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ host: target }),
+      });
+      const j = await r.json();
+      if (!r.ok || !j.dossier) throw new Error(j.error || `HTTP ${r.status}`);
+      if (window.ChappaHolo) {
+        window.ChappaHolo.summon({
+          media: 'dossier',
+          title: `POSTURE CHECK · ${j.dossier.target}`,
+          position: 'center',
+          data: j.dossier,
+          force: true,
+        });
+      }
+      setMaskState('idle');
+      if (S.settings.autoSpeak) speak(j.dossier.summary);
+      return j.dossier;
+    } catch (err) {
+      setMaskState('idle');
+      showBubble('Posture Check', String(err && err.message ? err.message : err));
+      return null;
+    }
+  }
+
+  function openTerminal(opts) {
+    const o = opts || {};
+    if (o.asHologram && window.ChappaHolo) {
+      window.ChappaHolo.summon({
+        media: 'terminal',
+        title: o.title || 'LIVE TERMINAL · STREAM',
+        position: 'center',
+        data: { shell: o.shell || 'auto', command: o.command || '' },
+        force: true,
+      });
+      return;
+    }
+    openView('terminal');
+    if (wsTerminal && o.command) {
+      wsTerminal.runCommand(o.command, o.shell);
+    } else if (o.command) {
+      pendingTermCmd = o.command;
+    }
+  }
+
   async function runCommand(rawText) {
     const text = String(rawText || '').trim();
     if (!text) return;
     const low = text.toLowerCase();
+
+    // Streaming interactive terminal commands
+    if (/^(?:open|show|launch|start)\s+(?:a\s+)?(?:live\s+)?(terminal|shell|bash|ubuntu|powershell|wsl)\b/i.test(low)) {
+      const asHolo = /\b(popup|hologram|window)\b/i.test(low);
+      const shell = /wsl|ubuntu/i.test(low) ? 'ubuntu' : /powershell|pwsh/i.test(low) ? 'powershell' : 'auto';
+      openTerminal({ shell, asHologram: asHolo });
+      return;
+    }
+    const runInTerm = /^(?:run|exec|execute)\s+(.+?)\s+in\s+(?:the\s+)?(?:terminal|shell|bash|ubuntu)$/i.exec(text);
+    if (runInTerm) {
+      openTerminal({ command: runInTerm[1].trim() });
+      return;
+    }
+    // Defensive host posture check
+    const postureMatch = /\b(?:posture|tls|headers?|ssl)\s+(?:check|scan|inspect|audit)\s+(?:on\s+|for\s+)?([a-z0-9.-]+\.[a-z]{2,})\b/i.exec(text);
+    if (postureMatch) {
+      await inspectPosture(postureMatch[1]);
+      return;
+    }
+    // Open Ops Drawer
+    if (/\b(open|show)\b.*\b(ops|hackingtool|315 tools|supervisor|services|updates)\b/i.test(low)) {
+      openOps(true, /tool|hack/i.test(low) ? 'tools' : /update|service|runtime/i.test(low) ? 'runtime' : 'triage');
+      return;
+    }
 
     // Direct email / Gmail OSINT hologram lookup
     const emailMatch = text.match(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i);
@@ -1378,7 +1459,7 @@
           openHologram: popHolo,
         });
       } else if (popHolo && window.ChappaHolo) {
-        window.ChappaHolo.summon({ media: 'godseye', title: "GOD'S EYE VIEW · HOLOGRAM", force: true });
+        window.ChappaHolo.summon({ media: 'godseye', title: "FULL GOD'S EYE VIEW · HOLOGRAM", force: true });
       } else {
         openView('godseye');
       }
@@ -1418,7 +1499,7 @@
       window.ChappaHolo.summon({
         media: 'markdown',
         title: 'CHAPPA COMMAND BRIEF',
-        body: `### Command Received\n\`${text}\`\n\n- Try **Look up info on alex.mercer@gmail.com** for a live OSINT Hologram Dossier\n- Try **Draw an attack kill-chain diagram** for an interactive SVG diagram\n- Try **Fly to Frankfurt on God's Eye View** to plot & switch to the 3D globe`,
+        body: `### Command Received\n\`${text}\`\n\n- Try **Look up info on alex.mercer@gmail.com** for a live OSINT Hologram Dossier\n- Try **Draw an attack kill-chain diagram** for an interactive SVG diagram\n- Try **Open terminal** for a live streaming Ubuntu / WSL / PowerShell shell`,
         force: true,
       });
     }
@@ -1551,6 +1632,8 @@
         if (ev.type === 'dismiss_panels' && window.ChappaHolo) window.ChappaHolo.dismissAll();
         else if (ev.type === 'mask_state' && ev.state) setMaskState(ev.state);
         else if (ev.type === 'switch_view' && ev.view) openView(ev.view);
+        else if (ev.type === 'open_ops') openOps(true);
+        else if (ev.type === 'open_terminal') openTerminal({ shell: ev.shell, command: ev.command });
         else if (ev.type === 'godseye_plot') plotOnGodsEye(Object.assign({}, ev, { localOnly: true }));
         else if (ev.type === 'godseye_fly') {
           flyGodsEye(ev.lat, ev.lon, ev.label, ev.alt);
@@ -1577,6 +1660,8 @@
   let stageMask = null;
   let stageRain = null;
   let wsGlobe = null;
+  let wsTerminal = null;
+  let pendingTermCmd = '';
   let vigilIframeLoaded = false;
   let godsIframeLoaded = false;
 
@@ -1671,12 +1756,12 @@
 
   function renderKpis() {
     if (!ui.kpiVigil) return;
-    const vLive = S.services && S.services.vigil && S.services.vigil.live;
-    const gLive = S.services && S.services.godseye && S.services.godseye.live;
-    ui.kpiVigil.textContent = vLive ? 'POSTGRES · LIVE' : 'STANDBY · READY';
-    ui.kpiVigil.className = vLive ? 'live' : 'warn';
-    ui.kpiGods.textContent = gLive ? 'CESIUM 3D · LIVE' : `HOLO 3D · ${S.godsEye.pins.length} PINS`;
-    ui.kpiGods.className = 'live';
+    const vSvc = (S.services && S.services.vigil) || {};
+    const gSvc = (S.services && S.services.godseye) || {};
+    ui.kpiVigil.textContent = vSvc.live ? 'FULL VIGIL · LIVE' : vSvc.booting ? 'BOOTING VIGIL…' : (vSvc.installed ? 'INSTALLED · AUTO-START' : 'READY · CLICK TO BOOT');
+    ui.kpiVigil.className = vSvc.live ? 'live' : 'warn';
+    ui.kpiGods.textContent = gSvc.live ? 'CESIUM 3D · LIVE' : gSvc.booting ? 'BOOTING CESIUM…' : (gSvc.installed ? 'CESIUM 3D · AUTO-START' : `HOLO 3D · ${S.godsEye.pins.length} PINS`);
+    ui.kpiGods.className = gSvc.live || gSvc.installed ? 'live' : 'warn';
     ui.kpiHolo.textContent = `${window.ChappaHolo ? window.ChappaHolo.count : 0} ACTIVE POPUPS`;
   }
 
@@ -1730,38 +1815,53 @@
   }
 
   function updateGlobeDisplayMode() {
-    const liveUrl = (S.services.godseye && S.services.godseye.live && S.services.godseye.url) || '';
-    const useCesium = S.globeMode === 'cesium' && Boolean(liveUrl);
+    const useCesium = S.globeMode !== 'holo';
     if (ui.wsGodsFrame) ui.wsGodsFrame.hidden = !useCesium;
     if (ui.wsGlobeHost) ui.wsGlobeHost.hidden = useCesium;
     if (useCesium && !godsIframeLoaded && ui.wsGodsFrame) {
-      ui.wsGodsFrame.src = `${liveUrl.replace(/\/+$/, '')}/?welcome=0`;
+      const f = S.godsEye.focus;
+      const hash = (f && typeof f.lat === 'number' && typeof f.lon === 'number')
+        ? `#v=2&lat=${f.lat.toFixed(5)}&lon=${f.lon.toFixed(5)}&alt=${Math.round(f.alt || 1200000)}`
+        : '';
+      ui.wsGodsFrame.src = `${BASE}/godseye/?welcome=0${hash}`;
       godsIframeLoaded = true;
     }
+    if (!useCesium && !wsGlobe && window.ChappaGlobe && ui.wsGlobeHost) {
+      wsGlobe = window.ChappaGlobe.mount(ui.wsGlobeHost, {
+        pins: S.godsEye.pins,
+        arcs: S.godsEye.arcs,
+        focus: S.godsEye.focus,
+        onPinClick(pin) {
+          const card = ui.wsPinsList && ui.wsPinsList.querySelector(`[data-pin-id="${CSS.escape(pin.id)}"]`);
+          if (card) card.click();
+        },
+      });
+    }
     if (wsGlobe) wsGlobe.setPaused(S.activeView !== 'godseye' || useCesium);
+    const gLive = S.services && S.services.godseye && S.services.godseye.live;
     if (ui.wsBadge) {
-      ui.wsBadge.textContent = useCesium ? 'CESIUM 3D · LIVE' : `HOLO 3D GLOBE · ${S.godsEye.pins.length} PINS`;
+      ui.wsBadge.textContent = useCesium ? (gLive ? 'FULL CESIUM 3D · LIVE' : 'FULL CESIUM 3D · AUTO-BOOT') : `TACTICAL OVERLAY · ${S.godsEye.pins.length} PINS`;
       ui.wsBadge.classList.toggle('holo', !useCesium);
     }
     if (ui.wsGlobeToggle) {
-      ui.wsGlobeToggle.textContent = useCesium ? 'Switch Holo 3D' : (liveUrl ? 'Switch Live Cesium' : 'Holo 3D Active');
+      ui.wsGlobeToggle.textContent = useCesium ? 'Tactical Overlay' : 'Full Cesium 3D';
     }
   }
 
-  // --- Seamless View Switcher: chat <-> core <-> godseye <-> vigil --------------------------
+  // --- Seamless Panel Mode Switcher: chat (DeepSeek native) <-> core <-> godseye <-> vigil <-> terminal ---
   function openView(view) {
-    const next = ['chat', 'core', 'godseye', 'vigil'].includes(view) ? view : 'chat';
+    const next = ['chat', 'core', 'godseye', 'vigil', 'terminal'].includes(view) ? view : 'chat';
     S.activeView = next;
 
     if (ui.stage) ui.stage.hidden = next !== 'core';
-    if (ui.workspace) ui.workspace.hidden = next !== 'godseye' && next !== 'vigil';
+    if (ui.workspace) ui.workspace.hidden = !['godseye', 'vigil', 'terminal'].includes(next);
     if (ui.dock) ui.dock.hidden = !S.settings.maskEnabled || next !== 'chat';
 
     // Pause inactive 3D canvases to save GPU/CPU
     if (masks[0]) masks[0].setPaused(next !== 'chat');
     if (stageMask) stageMask.setPaused(next !== 'core');
     if (stageRain) stageRain.setPaused(next !== 'core');
-    if (wsGlobe) wsGlobe.setPaused(next !== 'godseye');
+    if (wsGlobe) wsGlobe.setPaused(next !== 'godseye' || S.globeMode !== 'holo');
 
     if (next === 'core') {
       if (!stageMask && ui.stageMaskCanvas) {
@@ -1776,46 +1876,55 @@
     }
 
     if (next === 'godseye') {
-      ui.wsTitle.textContent = "GOD'S EYE VIEW · SPATIAL INTELLIGENCE";
+      ui.wsTitle.textContent = "GOD'S EYE · 3D CESIUM";
       ui.wsGodsCtrls.hidden = false;
       ui.wsRail.hidden = false;
       ui.wsVigilFrame.hidden = true;
-      ui.wsVigilFallback.hidden = true;
-      ui.wsPopout.href = (S.services.godseye && S.services.godseye.url) || S.settings.godsEyeUrl;
-      if (!wsGlobe && window.ChappaGlobe && ui.wsGlobeHost) {
-        wsGlobe = window.ChappaGlobe.mount(ui.wsGlobeHost, {
-          pins: S.godsEye.pins,
-          arcs: S.godsEye.arcs,
-          focus: S.godsEye.focus,
-          onPinClick(pin) {
-            const card = ui.wsPinsList && ui.wsPinsList.querySelector(`[data-pin-id="${CSS.escape(pin.id)}"]`);
-            if (card) card.click();
-          },
-        });
-      }
-      if (S.services.godseye && S.services.godseye.live) S.globeMode = 'cesium';
+      ui.wsTermHost.hidden = true;
+      ui.wsPopout.hidden = false;
+      ui.wsPopout.href = `${BASE}/godseye/?welcome=0`;
       updateGlobeDisplayMode();
       renderPinsRail();
+      setTimeout(refreshServices, 1800);
     }
 
     if (next === 'vigil') {
-      ui.wsTitle.textContent = 'VIGIL AI SOC · INCIDENT CONSOLE';
+      ui.wsTitle.textContent = 'VIGIL AI SOC · CONSOLE';
       ui.wsGodsCtrls.hidden = true;
       ui.wsRail.hidden = true;
       if (ui.wsGlobeHost) ui.wsGlobeHost.hidden = true;
       if (ui.wsGodsFrame) ui.wsGodsFrame.hidden = true;
-      const vLive = S.services.vigil && S.services.vigil.live;
-      const vUrl = (S.services.vigil && S.services.vigil.url) || S.settings.vigilUrl;
-      ui.wsPopout.href = vUrl;
-      ui.wsBadge.textContent = vLive ? 'POSTGRES · LIVE' : 'STANDBY';
+      ui.wsTermHost.hidden = true;
+      ui.wsPopout.hidden = false;
+      ui.wsPopout.href = `${BASE}/vigil/cases`;
+      const vLive = S.services && S.services.vigil && S.services.vigil.live;
+      ui.wsBadge.textContent = vLive ? 'POSTGRES · LIVE' : 'VIGIL · BOOTING';
       ui.wsBadge.classList.toggle('holo', !vLive);
-      if (vLive) {
-        if (!vigilIframeLoaded) { ui.wsVigilFrame.src = `${vUrl.replace(/\/+$/, '')}/cases`; vigilIframeLoaded = true; }
-        ui.wsVigilFrame.hidden = false;
-        ui.wsVigilFallback.hidden = true;
-      } else {
-        ui.wsVigilFrame.hidden = true;
-        ui.wsVigilFallback.hidden = false;
+      if (!vigilIframeLoaded) {
+        ui.wsVigilFrame.src = `${BASE}/vigil/cases`;
+        vigilIframeLoaded = true;
+      }
+      ui.wsVigilFrame.hidden = false;
+      setTimeout(refreshServices, 2200);
+    }
+
+    if (next === 'terminal') {
+      ui.wsTitle.textContent = 'STREAMING TERMINAL';
+      ui.wsGodsCtrls.hidden = true;
+      ui.wsRail.hidden = true;
+      if (ui.wsGlobeHost) ui.wsGlobeHost.hidden = true;
+      if (ui.wsGodsFrame) ui.wsGodsFrame.hidden = true;
+      ui.wsVigilFrame.hidden = true;
+      ui.wsPopout.hidden = true;
+      ui.wsBadge.textContent = 'PTY STREAM · LIVE';
+      ui.wsBadge.classList.remove('holo');
+      ui.wsTermHost.hidden = false;
+      if (!wsTerminal && window.ChappaTerminal) {
+        wsTerminal = window.ChappaTerminal.mount(ui.wsTermHost, { command: pendingTermCmd });
+        pendingTermCmd = '';
+      } else if (wsTerminal) {
+        if (pendingTermCmd) { wsTerminal.runCommand(pendingTermCmd); pendingTermCmd = ''; }
+        else wsTerminal.focus();
       }
     }
 
@@ -1836,22 +1945,25 @@
       ['graphite', '#4c8dff', 'Quiet Graphite'],
     ];
     root.innerHTML = `
-      <!-- Floating Top Tactical Mode Strip -->
+      <!-- Collapsible Top Panel Mode Switcher (DeepSeek native stays 100% intact) -->
       <nav class="cc-nav-strip" aria-label="Chappa V3 Command Core">
         <span class="cc-nav-brand"><span class="cc-pulse-dot"></span>CHAPPA V3</span>
-        <button type="button" class="cc-nav-btn" data-view="chat" aria-pressed="true" title="DeepSeek Chat + Floating HUD">Chat</button>
+        <button type="button" class="cc-nav-btn" data-view="chat" aria-pressed="true" title="Full Native DeepSeek Harness Workspace (Alt+1)">DeepSeek</button>
         <button type="button" class="cc-nav-btn" data-view="core" aria-pressed="false" title="Full-Bleed 3D Binary Core (Alt+C)">3D Core</button>
-        <button type="button" class="cc-nav-btn" data-view="godseye" aria-pressed="false" title="Seamless God's Eye View 3D Globe (Alt+G)">God's Eye</button>
-        <button type="button" class="cc-nav-btn" data-view="vigil" aria-pressed="false" title="Vigil AI SOC Console (Alt+S)">Vigil SOC</button>
+        <button type="button" class="cc-nav-btn" data-view="godseye" aria-pressed="false" title="Full Real God's Eye View 3D Cesium Globe (Alt+G)">God's Eye</button>
+        <button type="button" class="cc-nav-btn" data-view="vigil" aria-pressed="false" title="Full Real Vigil AI SOC Console (Alt+S)">Vigil SOC</button>
+        <button type="button" class="cc-nav-btn" data-view="terminal" aria-pressed="false" title="Interactive Streaming Ubuntu / WSL / PowerShell Terminal (Alt+T)">Terminal</button>
+        <button type="button" class="cc-nav-btn" data-act="ops" title="Chappa Ops: Vigil Triage, Posture, 315 Tools, Supervisor & Updates (Alt+X)">Ops</button>
         <button type="button" class="cc-nav-btn" data-act="diagram" title="Project Interactive Hologram Diagram (Alt+H)">Diagrams</button>
         <button type="button" class="cc-nav-btn" data-act="holo-clear" title="Active Hologram Popups (click to dismiss all)">◈ Holo <span class="cc-nav-badge" hidden>0</span></button>
         <button type="button" class="cc-nav-btn" data-act="studio" title="Voice Studio & Keys (Alt+V)">Studio</button>
         <span class="cc-nav-dots">${themes.map(([k, c, l]) => `<button type="button" class="cc-mini-dot" data-theme="${k}" title="${l}" style="background:${c};color:${c}" aria-pressed="false"></button>`).join('')}</span>
+        <button type="button" class="cc-nav-collapse" title="Collapse / Expand Chappa V3 bar">«</button>
       </nav>
 
       <div class="cc-bubble" role="status" aria-live="polite"></div>
 
-      <!-- Floating Draggable 3D Hacker Mask Dock (active in Chat mode) -->
+      <!-- Floating Draggable 3D Hacker Mask Dock (active in native DeepSeek mode) -->
       <section class="cc-dock" aria-label="Chappa Core">
         <div class="cc-dock-head"><span><b>CHAPPA</b> V3</span><button class="cc-btn cc-expand" type="button" title="Open Full 3D Command Core (Alt+C)" style="min-width:22px;height:22px;padding:0 4px;border-radius:6px">${ICON.expand}</button></div>
         <canvas class="cc-dock-canvas" aria-hidden="true"></canvas>
@@ -1866,8 +1978,8 @@
           <canvas class="cc-stage-mask" aria-hidden="true"></canvas>
 
           <aside class="cc-kpi-hud">
-            <div class="cc-kpi"><span class="cc-kpi-k">VIGIL AI SOC</span><b class="cc-kpi-vigil warn">STANDBY · READY</b></div>
-            <div class="cc-kpi"><span class="cc-kpi-k">GOD'S EYE 3D</span><b class="cc-kpi-gods live">HOLO 3D · 3 PINS</b></div>
+            <div class="cc-kpi"><span class="cc-kpi-k">FULL VIGIL AI SOC</span><b class="cc-kpi-vigil warn">READY · CLICK TO BOOT</b></div>
+            <div class="cc-kpi"><span class="cc-kpi-k">FULL GOD'S EYE 3D</span><b class="cc-kpi-gods live">CESIUM 3D · READY</b></div>
             <div class="cc-kpi"><span class="cc-kpi-k">HOLOGRAM STAGE</span><b class="cc-kpi-holo">0 ACTIVE POPUPS</b></div>
             <div class="cc-kpi">
               <span class="cc-kpi-k">MASK STATE</span>
@@ -1884,22 +1996,22 @@
             <button type="button" class="cc-node n-tl" data-orbit="vigil">
               <span class="cc-node-tag">FULL AI SOC</span>
               <strong>Vigil SOC Console</strong>
-              <small>Cases · Playbooks · Approvals</small>
+              <small>Real FastAPI + Postgres + React</small>
             </button>
             <button type="button" class="cc-node n-tr" data-orbit="godseye">
-              <span class="cc-node-tag">FULL 3D GLOBE</span>
+              <span class="cc-node-tag">FULL CESIUM 3D</span>
               <strong>God's Eye View</strong>
-              <small>Spatial Intel · Live Pins · Cesium</small>
+              <small>Photorealistic Earth · 30 Feeds</small>
             </button>
-            <button type="button" class="cc-node n-bl" data-orbit="osint">
-              <span class="cc-node-tag">OSINT · HOLOGRAM</span>
-              <strong>Gmail &amp; Threat Lookup</strong>
-              <small>DNS · MX · SPF · DMARC → Popup</small>
+            <button type="button" class="cc-node n-bl" data-orbit="terminal">
+              <span class="cc-node-tag">LIVE PTY STREAM</span>
+              <strong>Interactive Terminal</strong>
+              <small>Ubuntu · WSL · PowerShell + 315 Tools</small>
             </button>
-            <button type="button" class="cc-node n-br" data-orbit="diagram">
-              <span class="cc-node-tag">HOLO CANVAS</span>
-              <strong>Diagrams &amp; Telemetry</strong>
-              <small>Mermaid · Attack Graphs · Charts</small>
+            <button type="button" class="cc-node n-br" data-orbit="ops">
+              <span class="cc-node-tag">CHAPPA V2+ OPS</span>
+              <strong>OSINT · 315 Tools · Ops</strong>
+              <small>Posture · Gmail · Supervisor · Updates</small>
             </button>
           </div>
 
@@ -1910,63 +2022,48 @@
           <div class="cc-cmd-chips">
             <button type="button" class="cc-chip" data-cmd="Look up info on alex.mercer@gmail.com">◈ Gmail OSINT Hologram</button>
             <button type="button" class="cc-chip" data-cmd="Draw attack kill-chain diagram">❖ Draw Diagram Hologram</button>
-            <button type="button" class="cc-chip" data-cmd="Show Frankfurt 185.220.101.4 on God's Eye View">◎ Plot on God's Eye</button>
+            <button type="button" class="cc-chip" data-cmd="Show Frankfurt 185.220.101.4 on God's Eye View">◎ Plot on Full God's Eye</button>
+            <button type="button" class="cc-chip" data-cmd="Open terminal popup">⌘ Terminal Hologram</button>
+            <button type="button" class="cc-chip" data-cmd="Open ops 315 tools">⛨ 315 Tools &amp; Ops</button>
             <button type="button" class="cc-chip" data-cmd="Show telemetry chart">▤ Telemetry Chart</button>
-            <button type="button" class="cc-chip" data-cmd="Open God's Eye View hologram popup">◉ Floating Globe Popup</button>
           </div>
           <form class="cc-cmd-form">
             <span class="cc-cmd-sigil">◈</span>
-            <input type="text" class="cc-cmd-input" autocomplete="off" placeholder="Command Chappa V3 — e.g. 'look up info on user@gmail.com', 'draw architecture diagram', 'fly to Frankfurt on God's Eye'...">
+            <input type="text" class="cc-cmd-input" autocomplete="off" placeholder="Command Chappa V3 — e.g. 'look up info on user@gmail.com', 'open terminal', 'posture check github.com', 'fly to Frankfurt on God's Eye'...">
             <div class="cc-controls" style="padding:0">${controlsHtml()}</div>
             <button type="submit" class="cc-act-btn primary">Run</button>
           </form>
         </footer>
       </section>
 
-      <!-- Seamless Full-Bleed God's Eye View & Vigil SOC Workspace -->
+      <!-- Seamless Full-Bleed God's Eye View, Vigil SOC & Streaming Terminal Workspace -->
       <section class="cc-workspace" aria-label="Chappa Workspace" hidden>
         <div class="cc-ws-bar">
           <div class="cc-ws-left">
-            <button type="button" class="cc-act-btn" data-ws-go="core">◀ 3D Core</button>
-            <button type="button" class="cc-act-btn" data-ws-go="chat">Chat</button>
-            <span class="cc-ws-title">GOD'S EYE VIEW</span>
-            <span class="cc-ws-badge holo">HOLO 3D</span>
+            <button type="button" class="cc-act-btn" data-ws-go="chat">◀ DeepSeek</button>
+            <button type="button" class="cc-act-btn" data-ws-go="core">3D Core</button>
+            <span class="cc-ws-title">FULL GOD'S EYE VIEW</span>
+            <span class="cc-ws-badge">FULL CESIUM 3D</span>
           </div>
           <div class="cc-ws-right">
-            <div class="cc-ws-gods-ctrls" style="display:flex;gap:6px;align-items:center">
+            <div class="cc-ws-gods-ctrls">
               <button type="button" class="cc-act-btn" data-fly="18.0179,-76.8099,KINGSTON HQ">Kingston HQ</button>
               <button type="button" class="cc-act-btn" data-fly="37.4220,-122.0841,MOUNTAIN VIEW">US-West</button>
               <button type="button" class="cc-act-btn" data-fly="50.1109,8.6821,FRANKFURT IX">Frankfurt</button>
               <button type="button" class="cc-act-btn" data-fly="35.6762,139.6503,TOKYO APAC">Tokyo</button>
-              <button type="button" class="cc-act-btn" data-ws-act="toggle-globe">Holo 3D Active</button>
+              <button type="button" class="cc-act-btn" data-ws-act="toggle-globe">Tactical Overlay</button>
               <button type="button" class="cc-act-btn" data-ws-act="pop-globe">◈ Pop Hologram</button>
             </div>
+            <button type="button" class="cc-act-btn" data-ws-act="reload-frame" title="Reload embedded live app">↻ Reload</button>
             <a class="cc-act-btn primary cc-ws-popout" href="#" target="_blank" rel="noopener" style="text-decoration:none">Pop Out ↗</a>
           </div>
         </div>
         <div class="cc-ws-body">
           <div class="cc-ws-main">
-            <div class="cc-globe-host"></div>
-            <iframe class="cc-ws-iframe cc-ws-gods-frame" title="God's Eye View 3D Cesium Globe" allow="geolocation; fullscreen; clipboard-read; clipboard-write" hidden></iframe>
-            <iframe class="cc-ws-iframe cc-ws-vigil-frame" title="Vigil AI SOC Console" allow="clipboard-read; clipboard-write" hidden></iframe>
-            <div class="cc-vigil-fallback" hidden>
-              <div class="cc-dossier-top">
-                <div class="cc-dossier-head">
-                  <div class="cc-dossier-kicker">VIGIL AI SOC · DEEPSEEK HARNESS PLUGIN</div>
-                  <div class="cc-dossier-target">Vigil Console Standby</div>
-                  <p class="cc-dossier-summary">Local Vigil backend is not running on <code>${esc(S.settings.vigilUrl)}</code> yet. Start it with <code>./plugins/vigil/install.sh</code> or ask DeepSeek Harness to run any <code>mcp__vigil__*</code> tool (it auto-starts Vigil automatically).</p>
-                </div>
-              </div>
-              <div class="cc-vigil-grid">
-                <div class="cc-metric"><label>Active Case #402</label><div>SSH Brute-Force · 185.220.101.4 (Tor Exit) · MEDIUM</div></div>
-                <div class="cc-metric"><label>MCP Tools</label><div>35 SOC tools · Findings, Kill Chains, Evidence, HITL Containment</div></div>
-                <div class="cc-metric"><label>Telemetry Bridge</label><div>Suricata EVE · Wazuh · Zeek · Syslog → Vigil Auto-Ingest</div></div>
-              </div>
-              <div class="cc-dossier-actions">
-                <button type="button" class="cc-act-btn primary" data-ws-go="godseye">◎ View Threats on God's Eye</button>
-                <button type="button" class="cc-act-btn" data-ws-act="vigil-diagram">❖ Project Kill-Chain Diagram</button>
-              </div>
-            </div>
+            <div class="cc-globe-host" hidden></div>
+            <iframe class="cc-ws-iframe cc-ws-gods-frame" title="Full God's Eye View 3D Cesium Globe" allow="geolocation; fullscreen; clipboard-read; clipboard-write" hidden></iframe>
+            <iframe class="cc-ws-iframe cc-ws-vigil-frame" title="Full Vigil AI SOC Console" allow="clipboard-read; clipboard-write" hidden></iframe>
+            <div class="cc-term-host" hidden></div>
           </div>
           <aside class="cc-ws-rail">
             <div class="cc-ws-rail-head"><span>TACTICAL PINS · CLICK TO FLY</span><span style="opacity:0.75">LIVE</span></div>
@@ -1975,13 +2072,31 @@
         </div>
       </section>
 
+      <!-- Chappa V2+ Slide-Over Ops Drawer -->
+      <aside class="cc-ops" aria-label="Chappa V3 Operations Drawer" data-open="false">
+        <div class="cc-ops-head">
+          <div><h2>CHAPPA V3 OPS</h2><small>Vigil Triage · Posture · 315 Tools · Runtime Supervisor</small></div>
+          <button class="cc-btn cc-ops-close" type="button" title="Close Ops">${ICON.close}</button>
+        </div>
+        <div class="cc-ops-tabs">
+          <button type="button" class="cc-ops-tab active" data-otab="runtime">Runtime</button>
+          <button type="button" class="cc-ops-tab" data-otab="tools">315 Tools</button>
+          <button type="button" class="cc-ops-tab" data-otab="osint">Posture &amp; OSINT</button>
+          <button type="button" class="cc-ops-tab" data-otab="triage">Vigil Triage</button>
+        </div>
+        <div class="cc-ops-body"></div>
+      </aside>
+
       <aside class="cc-studio" aria-label="Voice Studio" data-open="false"></aside>`;
 
     document.body.appendChild(root);
     ui.root = root;
+    ui.navStrip = root.querySelector('.cc-nav-strip');
     ui.dock = root.querySelector('.cc-dock');
     ui.bubble = root.querySelector('.cc-bubble');
     ui.studio = root.querySelector('.cc-studio');
+    ui.ops = root.querySelector('.cc-ops');
+    ui.opsBody = root.querySelector('.cc-ops-body');
     ui.stage = root.querySelector('.cc-stage-overlay');
     ui.stageMatrixCanvas = root.querySelector('.cc-stage-matrix');
     ui.stageMaskCanvas = root.querySelector('.cc-stage-mask');
@@ -1998,7 +2113,7 @@
     ui.wsGlobeHost = root.querySelector('.cc-globe-host');
     ui.wsGodsFrame = root.querySelector('.cc-ws-gods-frame');
     ui.wsVigilFrame = root.querySelector('.cc-ws-vigil-frame');
-    ui.wsVigilFallback = root.querySelector('.cc-vigil-fallback');
+    ui.wsTermHost = root.querySelector('.cc-term-host');
     ui.wsRail = root.querySelector('.cc-ws-rail');
     ui.wsPinsList = root.querySelector('.cc-ws-rail-list');
 
@@ -2008,10 +2123,11 @@
     root.querySelector('.cc-expand').addEventListener('click', () => openView('core'));
     dragDock(root.querySelector('.cc-dock-head'));
 
-    // Wire Top Navigation Strip
+    // Wire Top Collapsible Panel Mode Switcher
     root.querySelectorAll('.cc-nav-btn[data-view]').forEach((b) => {
       b.addEventListener('click', () => openView(b.dataset.view));
     });
+    root.querySelector('[data-act="ops"]').addEventListener('click', () => openOps());
     root.querySelector('[data-act="diagram"]').addEventListener('click', () => drawDiagram(SAMPLE_DIAGRAM, 'CHAPPA V3 · ATTACK & INTEL FLOW'));
     root.querySelector('[data-act="studio"]').addEventListener('click', () => openStudio());
     root.querySelector('[data-act="holo-clear"]').addEventListener('click', () => {
@@ -2020,6 +2136,21 @@
     });
     root.querySelectorAll('.cc-mini-dot').forEach((d) => {
       d.addEventListener('click', () => { saveSettings({ theme: d.dataset.theme }); renderStudio(); });
+    });
+    const collapseBtn = root.querySelector('.cc-nav-collapse');
+    collapseBtn.addEventListener('click', () => {
+      const col = ui.navStrip.classList.toggle('collapsed');
+      collapseBtn.textContent = col ? '▸' : '«';
+    });
+
+    // Wire Ops Drawer tabs & close
+    root.querySelector('.cc-ops-close').addEventListener('click', () => openOps(false));
+    root.querySelectorAll('.cc-ops-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        S.opsTab = tab.dataset.otab;
+        root.querySelectorAll('.cc-ops-tab').forEach((t) => t.classList.toggle('active', t === tab));
+        renderOps();
+      });
     });
 
     // Wire 3D Core Stage KPIs, Orbit Nodes & Command Bar
@@ -2031,6 +2162,8 @@
         const target = n.dataset.orbit;
         if (target === 'vigil') openView('vigil');
         else if (target === 'godseye') openView('godseye');
+        else if (target === 'terminal') openView('terminal');
+        else if (target === 'ops') openOps(true, 'tools');
         else if (target === 'osint') lookupEmail('alex.mercer@gmail.com');
         else if (target === 'diagram') drawDiagram(SAMPLE_DIAGRAM, 'CHAPPA V3 · SYSTEM & KILL-CHAIN');
       });
@@ -2057,7 +2190,7 @@
       });
     });
     ui.wsGlobeToggle.addEventListener('click', () => {
-      S.globeMode = S.globeMode === 'cesium' ? 'holo' : 'cesium';
+      S.globeMode = S.globeMode === 'holo' ? 'cesium' : 'holo';
       updateGlobeDisplayMode();
     });
     root.querySelector('[data-ws-act="pop-globe"]').addEventListener('click', () => {
@@ -2065,14 +2198,16 @@
       if (window.ChappaHolo) {
         window.ChappaHolo.summon({
           media: 'godseye',
-          title: "GOD'S EYE VIEW · FLOATING HOLOGRAM",
+          title: "FULL GOD'S EYE VIEW · HOLOGRAM",
           data: { pins: S.godsEye.pins, arcs: S.godsEye.arcs, focus: S.godsEye.focus },
           force: true,
         });
       }
     });
-    root.querySelector('[data-ws-act="vigil-diagram"]').addEventListener('click', () => {
-      drawDiagram(SAMPLE_DIAGRAM, 'VIGIL SOC · INCIDENT KILL-CHAIN');
+    root.querySelector('[data-ws-act="reload-frame"]').addEventListener('click', () => {
+      if (S.activeView === 'godseye' && ui.wsGodsFrame) ui.wsGodsFrame.src = `${BASE}/godseye/?welcome=0&r=${Date.now()}`;
+      else if (S.activeView === 'vigil' && ui.wsVigilFrame) ui.wsVigilFrame.src = `${BASE}/vigil/cases?r=${Date.now()}`;
+      refreshServices();
     });
 
     if (window.ChappaHolo && window.ChappaHolo.onCountChange) {
@@ -2085,6 +2220,258 @@
     syncToggles();
     applyTheme();
     renderKpis();
+  }
+
+  // --- Chappa V2+ Ops Slide-Over Drawer (Runtime Supervisor, 315 Tools, Posture, Vigil Triage) ---
+  function openOps(force, tab) {
+    if (tab) {
+      S.opsTab = tab;
+      ui.root.querySelectorAll('.cc-ops-tab').forEach((t) => t.classList.toggle('active', t.dataset.otab === tab));
+    }
+    const open = force === true ? true : force === false ? false : ui.ops.dataset.open !== 'true';
+    ui.ops.dataset.open = String(open);
+    if (open) {
+      if (ui.studio) ui.studio.dataset.open = 'false';
+      renderOps();
+    }
+  }
+
+  async function controlService(service, action) {
+    try {
+      const r = await api('/api/services/control', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ service, action }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (j.services) { S.services = j.services; renderKpis(); }
+      showBubble('Supervisor', j.error || `${service.toUpperCase()}: ${action} requested`);
+      if (ui.ops && ui.ops.dataset.open === 'true' && S.opsTab === 'runtime') renderOps();
+      setTimeout(async () => {
+        await refreshServices();
+        if (ui.ops && ui.ops.dataset.open === 'true' && S.opsTab === 'runtime') renderOps();
+      }, 2200);
+      return j;
+    } catch (err) {
+      showBubble('Supervisor', String(err && err.message ? err.message : err));
+      return { ok: false };
+    }
+  }
+
+  async function renderOps() {
+    if (!ui.opsBody) return;
+    const tab = S.opsTab || 'runtime';
+
+    if (tab === 'runtime') {
+      await refreshServices();
+      const sv = S.services || {};
+      const rows = [
+        ['godseye', "Full God's Eye View (Cesium 3D)", sv.godseye],
+        ['vigil', 'Full Vigil AI SOC (FastAPI + React)', sv.vigil],
+        ['postgres', 'Local PostgreSQL (Zero-Root 15432)', sv.postgres],
+        ['redis', 'Local Redis (Optional 16379)', sv.redis],
+      ];
+      let mods = { dir: '~/.chappa/modules', modules: [], customMaskObj: null };
+      try { const mr = await api('/api/modules'); if (mr.ok) mods = await mr.json(); } catch { /* offline */ }
+      ui.opsBody.innerHTML = `
+        <div class="cc-ops-card">
+          <h3>Local Runtime Supervisor</h3>
+          ${rows.map(([key, label, info]) => {
+            const live = Boolean(info && info.live);
+            const booting = Boolean(info && info.booting);
+            const detail = (info && info.error) || (info && info.url) || (info && info.port ? `127.0.0.1:${info.port}` : 'Standby');
+            return `<div class="cc-svc-row">
+              <div class="cc-svc-meta"><b>${esc(label)}</b><small>${esc(detail)}</small></div>
+              <div style="display:flex;align-items:center;gap:5px;flex:none">
+                <span class="cc-svc-pill ${live ? 'live' : 'off'}">${live ? 'LIVE' : booting ? 'BOOT' : 'OFF'}</span>
+                <button type="button" class="cc-act-btn" style="padding:4px 8px" data-svc="${key}" data-sact="${live ? 'restart' : 'start'}">${live ? '↻' : '▶'}</button>
+                ${live ? `<button type="button" class="cc-act-btn" style="padding:4px 8px" data-svc="${key}" data-sact="stop">■</button>` : ''}
+              </div>
+            </div>`;
+          }).join('')}
+        </div>
+        <div class="cc-ops-card">
+          <h3>Hot Modules &amp; Custom 3D Mask (.obj)</h3>
+          <div style="font-size:11.5px;color:#b8c1d4">Drop custom <code>.obj</code> 3D masks or scripts into <code>${esc(mods.dir)}</code>.</div>
+          <div style="font-size:11.5px;color:#fff">Custom 3D Mask: <b>${mods.customMaskObj ? esc(mods.customMaskObj) : 'Built-in Binary Hacker Mask'}</b> · ${mods.modules.length} module file(s)</div>
+        </div>
+        <div class="cc-ops-card">
+          <h3>Chappa V3 Auto-Updater (GitHub Releases)</h3>
+          <div style="font-size:11.5px;color:#b8c1d4">Current build: <b>Chappa V3 (${esc((S.status && S.status.version) || '3.0.0')})</b> · Preserves <code>~/.dsh</code> &amp; <code>~/.chappa</code> across updates.</div>
+          <div class="cc-ops-row">
+            <button type="button" class="cc-act-btn primary" data-oact="check-update">Check GitHub Releases</button>
+            <a class="cc-act-btn" href="https://github.com/wearecyberrock/chappa-V3-deepseek-harness/releases" target="_blank" rel="noopener" style="text-decoration:none">Releases ↗</a>
+          </div>
+          <div class="cc-ops-upd-out" style="font-size:11.5px;color:#cbd5e1"></div>
+        </div>`;
+      ui.opsBody.querySelectorAll('[data-svc]').forEach((b) => {
+        b.addEventListener('click', () => controlService(b.dataset.svc, b.dataset.sact));
+      });
+      ui.opsBody.querySelector('[data-oact="check-update"]').addEventListener('click', async () => {
+        const out = ui.opsBody.querySelector('.cc-ops-upd-out');
+        out.textContent = 'Checking GitHub Releases...';
+        try {
+          const r = await api('/api/updates/check');
+          const u = await r.json();
+          if (u.updateAvailable) {
+            out.innerHTML = `<b style="color:#2ee59d">Update v${esc(u.latestVersion)} available!</b> <a href="${esc(u.downloadUrl || u.releaseUrl)}" target="_blank" rel="noopener" style="color:var(--cc-holo-2)">Download ${esc(u.assetName || 'Installer')} ↗</a>`;
+          } else if (u.ok) {
+            out.innerHTML = `<span style="color:#2ee59d">Up to date</span> (latest release: v${esc(u.latestVersion || '3.0.0')}).`;
+          } else {
+            out.textContent = u.error || 'Could not check releases.';
+          }
+        } catch (err) {
+          out.textContent = String(err && err.message ? err.message : err);
+        }
+      });
+      return;
+    }
+
+    if (tab === 'tools') {
+      ui.opsBody.innerHTML = `
+        <div class="cc-ops-card">
+          <h3>315-Tool Security Catalog (HackingTool + Blue/Red)</h3>
+          <div class="cc-ops-row">
+            <input type="search" class="cc-ops-input cc-tools-q" placeholder="Search 315 tools (nmap, bloodhound, wireshark, sqlmap, osint...)">
+            <select class="cc-term-select cc-tools-team" style="height:32px">
+              <option value="all">All Teams</option>
+              <option value="blue">Blue Team</option>
+              <option value="red">Red Team</option>
+            </select>
+          </div>
+          <div class="cc-tools-meta" style="font-size:11px;color:#9ea8ba">Loading 315 tools...</div>
+        </div>
+        <div class="cc-tools-list" style="display:flex;flex-direction:column;gap:8px"></div>`;
+      const qIn = ui.opsBody.querySelector('.cc-tools-q');
+      const teamSel = ui.opsBody.querySelector('.cc-tools-team');
+      const metaEl = ui.opsBody.querySelector('.cc-tools-meta');
+      const listEl = ui.opsBody.querySelector('.cc-tools-list');
+
+      const loadTools = async () => {
+        try {
+          const r = await api(`/api/hackingtool/search?q=${encodeURIComponent(qIn.value.trim())}&team=${encodeURIComponent(teamSel.value)}&limit=35`);
+          const d = await r.json();
+          metaEl.textContent = `Showing ${d.tools.length} of ${d.total} matches (${d.stats.tools} total tools · ${d.stats.red} Red · ${d.stats.blue} Blue)`;
+          listEl.innerHTML = d.tools.map((t) => `
+            <div class="cc-tool-card">
+              <div class="cc-tool-head"><b>${esc(t.title)}</b><span class="cc-team-badge ${esc(t.team || 'red')}">${esc(t.team || 'red')}</span></div>
+              <div class="cc-tool-desc">${esc(t.description || t.category || '')}</div>
+              ${t.run ? `<div class="cc-tool-cmd">${esc(t.run)}</div>` : ''}
+              <div class="cc-ops-row" style="margin-top:3px">
+                ${t.run ? `<button type="button" class="cc-act-btn primary" style="padding:4px 9px" data-trun="${esc(t.run)}">▶ Run in Terminal</button>` : ''}
+                <button type="button" class="cc-act-btn" style="padding:4px 9px" data-task-dsh="${esc(t.title)}">↗ Ask DeepSeek</button>
+              </div>
+            </div>`).join('');
+          listEl.querySelectorAll('[data-trun]').forEach((b) => {
+            b.addEventListener('click', () => { openOps(false); openTerminal({ command: b.dataset.trun }); });
+          });
+          listEl.querySelectorAll('[data-task-dsh]').forEach((b) => {
+            b.addEventListener('click', () => { openOps(false); openView('chat'); deliver(`Explain how to safely use ${b.dataset.taskDsh} for an authorized security assessment.`); });
+          });
+        } catch (err) {
+          metaEl.textContent = `Catalog error: ${err && err.message ? err.message : err}`;
+        }
+      };
+      qIn.addEventListener('input', loadTools);
+      teamSel.addEventListener('change', loadTools);
+      loadTools();
+      return;
+    }
+
+    if (tab === 'osint') {
+      ui.opsBody.innerHTML = `
+        <div class="cc-ops-card">
+          <h3>Defensive Posture Check (DNS · TLS · Headers)</h3>
+          <div class="cc-ops-row">
+            <input type="text" class="cc-ops-input cc-posture-in" placeholder="github.com" value="github.com">
+            <button type="button" class="cc-act-btn primary cc-posture-go">Inspect → Holo</button>
+          </div>
+          <div style="font-size:11px;color:#9ea8ba">Read-only check of A/MX/SPF/DMARC, TLS certificate chain, HSTS, CSP, XFO, and XCTO projected into a Hologram Dossier.</div>
+        </div>
+        <div class="cc-ops-card">
+          <h3>Passive Email / Gmail OSINT Dossier</h3>
+          <div class="cc-ops-row">
+            <input type="email" class="cc-ops-input cc-email-in" placeholder="analyst@gmail.com" value="alex.mercer@gmail.com">
+            <button type="button" class="cc-act-btn primary cc-email-go">Lookup → Holo</button>
+          </div>
+          <div style="font-size:11px;color:#9ea8ba">Inspects MX gateways, SPF/DMARC alignment, canonical Gmail routing, Gravatar SHA-256, and plots infrastructure on Full God's Eye View.</div>
+        </div>`;
+      ui.opsBody.querySelector('.cc-posture-go').addEventListener('click', () => {
+        const h = ui.opsBody.querySelector('.cc-posture-in').value.trim();
+        if (h) { openOps(false); inspectPosture(h); }
+      });
+      ui.opsBody.querySelector('.cc-email-go').addEventListener('click', () => {
+        const em = ui.opsBody.querySelector('.cc-email-in').value.trim();
+        if (em) { openOps(false); lookupEmail(em); }
+      });
+      return;
+    }
+
+    if (tab === 'triage') {
+      const vLive = S.services && S.services.vigil && S.services.vigil.live;
+      ui.opsBody.innerHTML = `
+        <div class="cc-ops-card">
+          <h3>Vigil AI SOC Live Bridge</h3>
+          <div class="cc-ops-row">
+            <span class="cc-svc-pill ${vLive ? 'live' : 'off'}">${vLive ? 'FULL VIGIL LIVE' : 'STANDBY'}</span>
+            <button type="button" class="cc-act-btn primary" data-vact="open">Open Full Vigil Console</button>
+            ${vLive ? '' : '<button type="button" class="cc-act-btn" data-vact="boot">▶ Start Vigil</button>'}
+          </div>
+        </div>
+        <div class="cc-ops-card">
+          <h3>Quick Create Incident Case</h3>
+          <input type="text" class="cc-ops-input cc-vcase-title" placeholder="Case title (e.g. Suspicious SSH Brute-Force from 185.220.101.4)">
+          <div class="cc-ops-row">
+            <select class="cc-term-select cc-vcase-sev" style="height:32px">
+              <option value="high">Severity: HIGH</option>
+              <option value="critical">Severity: CRITICAL</option>
+              <option value="medium">Severity: MEDIUM</option>
+              <option value="low">Severity: LOW</option>
+            </select>
+            <button type="button" class="cc-act-btn primary cc-vcase-create">Create Case</button>
+          </div>
+          <div class="cc-vcase-out" style="font-size:11.5px;color:#cbd5e1"></div>
+        </div>
+        <div class="cc-ops-card">
+          <h3>Live Vigil Cases</h3>
+          <div class="cc-vcase-list" style="font-size:11.5px;color:#9ea8ba">Loading cases from ${esc(BASE)}/vigil/api/...</div>
+        </div>`;
+      ui.opsBody.querySelector('[data-vact="open"]').addEventListener('click', () => { openOps(false); openView('vigil'); });
+      const bootBtn = ui.opsBody.querySelector('[data-vact="boot"]');
+      if (bootBtn) bootBtn.addEventListener('click', () => controlService('vigil', 'start'));
+      const loadCases = async () => {
+        const list = ui.opsBody.querySelector('.cc-vcase-list');
+        try {
+          const r = await api('/vigil/api/v1/cases?limit=10');
+          if (!r.ok) { list.textContent = 'Start Vigil AI SOC to stream live PostgreSQL cases.'; return; }
+          const data = await r.json();
+          const items = Array.isArray(data) ? data : (data.items || data.cases || []);
+          if (!items.length) { list.textContent = 'No cases open yet — create one above or ask DeepSeek to run Vigil triage.'; return; }
+          list.innerHTML = items.slice(0, 8).map((c) => `<div class="cc-svc-row" style="margin-bottom:6px"><div class="cc-svc-meta"><b>${esc(c.title || c.name || c.id)}</b><small>${esc(c.severity || 'info')} · ${esc(c.status || 'open')}</small></div></div>`).join('');
+        } catch {
+          list.textContent = 'Start Vigil AI SOC to stream live PostgreSQL cases.';
+        }
+      };
+      ui.opsBody.querySelector('.cc-vcase-create').addEventListener('click', async () => {
+        const title = ui.opsBody.querySelector('.cc-vcase-title').value.trim();
+        const severity = ui.opsBody.querySelector('.cc-vcase-sev').value;
+        const out = ui.opsBody.querySelector('.cc-vcase-out');
+        if (!title) return;
+        out.textContent = 'Submitting to Vigil AI SOC...';
+        try {
+          const r = await api('/vigil/api/v1/cases', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ title, severity, description: 'Created from Chappa V3 Ops Drawer' }),
+          });
+          out.textContent = r.ok ? 'Case created in Vigil AI SOC.' : `Vigil responded HTTP ${r.status} (ensure Vigil is started).`;
+          if (r.ok) { ui.opsBody.querySelector('.cc-vcase-title').value = ''; loadCases(); }
+        } catch (err) {
+          out.textContent = String(err && err.message ? err.message : err);
+        }
+      });
+      loadCases();
+    }
   }
 
   function dragDock(handle) {
@@ -2266,16 +2653,20 @@
   window.addEventListener('keydown', (e) => {
     if (e.altKey && !e.ctrlKey && !e.metaKey) {
       const k = e.key.toLowerCase();
+      if (k === '1') { e.preventDefault(); openView('chat'); }
       if (k === 'm') { e.preventDefault(); getAudioCtx(); listen(); }
       if (k === 'l') { e.preventDefault(); toggleHandsFree(); }
       if (k === 'v') { e.preventDefault(); openStudio(); }
       if (k === 'c') { e.preventDefault(); openView(S.activeView === 'core' ? 'chat' : 'core'); }
       if (k === 'g') { e.preventDefault(); openView(S.activeView === 'godseye' ? 'chat' : 'godseye'); }
       if (k === 's') { e.preventDefault(); openView(S.activeView === 'vigil' ? 'chat' : 'vigil'); }
+      if (k === 't') { e.preventDefault(); openView(S.activeView === 'terminal' ? 'chat' : 'terminal'); }
+      if (k === 'x') { e.preventDefault(); openOps(); }
       if (k === 'h') { e.preventDefault(); drawDiagram(SAMPLE_DIAGRAM, 'CHAPPA V3 · INTERACTIVE DIAGRAM'); }
     }
     if (e.key === 'Escape') {
       if (window.ChappaHolo && window.ChappaHolo.count > 0) window.ChappaHolo.dismissAll();
+      else if (ui.ops && ui.ops.dataset.open === 'true') openOps(false);
       else if (ui.studio && ui.studio.dataset.open === 'true') openStudio(false);
       else if (S.activeView !== 'chat' && !document.body.dataset.chappaStandalone) openView('chat');
       else if (speaking) { stopSpeaking(); setMaskState('idle'); }
@@ -2295,7 +2686,7 @@
   }
 
   window.ChappaCore = {
-    version: '0.2.0',
+    version: '3.0.0',
     base: BASE,
     createMask,
     speak,
@@ -2303,9 +2694,12 @@
     stopSpeaking,
     stopListening,
     openStudio,
+    openOps,
+    openTerminal,
     openFocus,
     closeFocus,
     openView,
+    controlService,
     toggleHandsFree,
     setState: setMaskState,
     setLevel: setMaskLevel,
@@ -2315,6 +2709,7 @@
     submitComposer,
     refreshStatus,
     lookupEmail,
+    inspectPosture,
     drawDiagram,
     plotOnGodsEye,
     flyGodsEye,

@@ -16,12 +16,31 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import tls from 'node:tls';
+import { fileURLToPath } from 'node:url';
+
+const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
+function resolveHackingToolCatalog() {
+  const candidates = [
+    process.env.CHAPPA_HACKINGTOOL_CATALOG || '',
+    process.env.CHAPPA_PLUGINS_DIR ? path.join(process.env.CHAPPA_PLUGINS_DIR, 'hackingtool', 'tools_catalog.json') : '',
+    path.resolve(THIS_DIR, '..', 'hackingtool', 'tools_catalog.json'),
+  ].filter(Boolean);
+  for (const c of candidates) {
+    if (existsSync(c)) return c;
+  }
+  return candidates[candidates.length - 1];
+}
+export const CHAPPA_V3_VERSION = '3.0.0';
+const GITHUB_RELEASES_API = 'https://api.github.com/repos/wearecyberrock/chappa-V3-deepseek-harness/releases?per_page=8';
 
 const MAX_BUS_EVENTS = 160;
 const MAX_PINS = 120;
@@ -526,4 +545,325 @@ export async function lookupEmailOsint(rawEmail, opts = {}) {
       `  M -->|Geo Edge| L["${geo.label}"]`,
     ].join('\n'),
   };
+}
+
+const HOST_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/iu;
+
+function probeTlsCert(host, timeoutMs = 4500) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
+    try {
+      const sock = tls.connect({ host, port: 443, servername: host, rejectUnauthorized: false, timeout: timeoutMs }, () => {
+        try {
+          const cert = sock.getPeerCertificate(false);
+          const protocol = sock.getProtocol() || '';
+          const authorized = sock.authorized;
+          sock.end();
+          finish({
+            ok: true,
+            authorized,
+            protocol,
+            subject: cert?.subject?.CN || '',
+            issuer: cert?.issuer?.O || cert?.issuer?.CN || '',
+            validFrom: cert?.valid_from || '',
+            validTo: cert?.valid_to || '',
+          });
+        } catch {
+          sock.destroy();
+          finish({ ok: false, error: 'Unable to parse peer certificate' });
+        }
+      });
+      sock.on('timeout', () => { sock.destroy(); finish({ ok: false, error: 'TLS handshake timeout' }); });
+      sock.on('error', (err) => { sock.destroy(); finish({ ok: false, error: err?.message || 'TLS error' }); });
+    } catch (err) {
+      finish({ ok: false, error: err?.message || 'TLS connect error' });
+    }
+  });
+}
+
+/**
+ * Passive, read-only defensive posture inspection (DNS + TLS certificate + HTTP security headers).
+ * @param {string} rawTarget - Hostname or URL to inspect.
+ * @param {{ resolver?: any, fetchImpl?: typeof fetch, tlsProbe?: Function }} [opts]
+ * @returns {Promise<Record<string, unknown>>} Structured hologram dossier + posture score.
+ */
+export async function inspectHostPosture(rawTarget, opts = {}) {
+  let cleaned = String(rawTarget || '').trim().toLowerCase();
+  cleaned = cleaned.replace(/^https?:\/\//u, '').replace(/[/?#].*$/u, '').replace(/:\d+$/u, '');
+  if (!HOST_RE.test(cleaned)) {
+    throw new Error('Provide a valid public hostname (e.g. example.com)');
+  }
+  const resolver = opts.resolver || dns;
+  const fetchImpl = opts.fetchImpl || fetch;
+  const tlsProbe = opts.tlsProbe || probeTlsCert;
+
+  const [aRes, mxRes, txtRes, tlsInfo] = await Promise.all([
+    resolver.resolve4(cleaned).catch(() => []),
+    resolver.resolveMx(cleaned).catch(() => []),
+    resolver.resolveTxt(cleaned).catch(() => []),
+    tlsProbe(cleaned).catch(() => ({ ok: false, error: 'TLS probe skipped' })),
+  ]);
+
+  const flatTxt = (Array.isArray(txtRes) ? txtRes : []).map((r) => (Array.isArray(r) ? r.join('') : String(r)));
+  const spf = flatTxt.find((t) => /^v=spf1\b/i.test(t)) || '';
+  let dmarc = '';
+  try {
+    const dm = await resolver.resolveTxt(`_dmarc.${cleaned}`);
+    dmarc = (Array.isArray(dm) ? dm : []).map((r) => (Array.isArray(r) ? r.join('') : String(r))).find((t) => /^v=dmarc1\b/i.test(t)) || '';
+  } catch {
+    // Missing DMARC or offline DNS.
+  }
+
+  const secHeaders = {};
+  let httpStatus = 0;
+  try {
+    const res = await fetchImpl(`https://${cleaned}/`, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(4500) });
+    httpStatus = res.status;
+    for (const h of ['strict-transport-security', 'content-security-policy', 'x-frame-options', 'x-content-type-options', 'referrer-policy', 'permissions-policy', 'server']) {
+      const val = res.headers.get(h);
+      if (val) secHeaders[h] = val.slice(0, 140);
+    }
+  } catch {
+    // Offline or non-HTTPS host.
+  }
+
+  let score = 100;
+  const findings = [];
+  if (!tlsInfo.ok) { score -= 35; findings.push('HTTPS / TLS handshake failed or unavailable on port 443.'); }
+  else if (!tlsInfo.authorized) { score -= 20; findings.push('TLS certificate is self-signed or failed chain validation.'); }
+  if (!secHeaders['strict-transport-security']) { score -= 12; findings.push('Missing Strict-Transport-Security (HSTS) header.'); }
+  if (!secHeaders['content-security-policy']) { score -= 12; findings.push('Missing Content-Security-Policy (CSP) header.'); }
+  if (!secHeaders['x-frame-options']) { score -= 6; findings.push('Missing X-Frame-Options clickjacking guard.'); }
+  if (!secHeaders['x-content-type-options']) { score -= 6; findings.push('Missing X-Content-Type-Options: nosniff.'); }
+  if (!spf) { score -= 8; findings.push('No SPF mail authorization TXT record published.'); }
+  if (!dmarc) { score -= 8; findings.push('No DMARC policy found at _dmarc.' + cleaned); }
+
+  score = Math.max(5, Math.min(100, score));
+  const riskScore = 100 - score;
+  const grade = score >= 90 ? 'A' : score >= 75 ? 'B' : score >= 58 ? 'C' : score >= 40 ? 'D' : 'F';
+  const severity = score >= 75 ? 'ok' : score >= 50 ? 'medium' : 'high';
+
+  return {
+    kind: 'host-posture',
+    target: cleaned,
+    entityType: 'DEFENSIVE POSTURE CHECK',
+    grade,
+    score,
+    riskScore,
+    verdict: `GRADE ${grade} · ${score}/100`,
+    severity,
+    summary: `Read-only posture inspection for ${cleaned} scored ${score}/100 (Grade ${grade}). Checked DNS (A:${aRes.length}, MX:${mxRes.length}), TLS (${tlsInfo.ok ? tlsInfo.protocol || 'HTTPS' : 'offline'}), and HTTP security headers.`,
+    metrics: [
+      { label: 'Resolved IPs (A)', value: aRes.slice(0, 4).join(', ') || 'Unresolved' },
+      { label: 'TLS / Protocol', value: tlsInfo.ok ? `${tlsInfo.protocol || 'TLS'} · ${tlsInfo.issuer || tlsInfo.subject || 'Valid'}` : (tlsInfo.error || 'Unavailable') },
+      { label: 'Cert Expires', value: tlsInfo.validTo || 'N/A' },
+      { label: 'HTTP Status / Server', value: httpStatus ? `${httpStatus} · ${secHeaders.server || 'hidden'}` : 'Not queried / Offline' },
+      { label: 'HSTS', value: secHeaders['strict-transport-security'] ? 'Present' : 'Missing' },
+      { label: 'CSP', value: secHeaders['content-security-policy'] ? 'Present' : 'Missing' },
+      { label: 'SPF / DMARC', value: `${spf ? 'SPF OK' : 'No SPF'} · ${dmarc ? 'DMARC OK' : 'No DMARC'}` },
+      { label: 'MX Hosts', value: mxRes.length ? mxRes.slice(0, 2).map((m) => m.exchange).join(', ') : 'None' },
+    ],
+    tags: [`GRADE:${grade}`, tlsInfo.ok ? 'TLS:OK' : 'TLS:CHECK', secHeaders['strict-transport-security'] ? 'HSTS' : 'NO-HSTS', secHeaders['content-security-policy'] ? 'CSP' : 'NO-CSP'],
+    notes: findings.length ? findings : ['All checked defensive TLS, HSTS, CSP, and mail authentication controls are present.'],
+    pivots: [
+      { label: 'SSL Labs / CT Logs' },
+      { label: 'Shodan / Censys Passive' },
+      { label: 'Vigil Asset Correlation' },
+    ],
+    diagram: [
+      'graph LR',
+      `  H["${cleaned}"] -->|A| IP["${aRes[0] || 'DNS'}"]`,
+      `  H -->|443| T["${tlsInfo.ok ? (tlsInfo.protocol || 'TLS OK') : 'TLS Check'}"]`,
+      `  T -->|Headers| S["HSTS:${secHeaders['strict-transport-security'] ? 'ON' : 'OFF'} · CSP:${secHeaders['content-security-policy'] ? 'ON' : 'OFF'}"]`,
+      `  H -->|Mail Auth| M["SPF:${spf ? 'OK' : 'NO'} · DMARC:${dmarc ? 'OK' : 'NO'}"]`,
+    ].join('\n'),
+  };
+}
+
+let cachedCatalog = null;
+
+function loadToolsCatalog() {
+  if (cachedCatalog) return cachedCatalog;
+  const catalogPath = resolveHackingToolCatalog();
+  if (!existsSync(catalogPath)) {
+    return { stats: { tools: 0, categories: 0, red: 0, blue: 0, both: 0 }, categories: [], tools: [] };
+  }
+  try {
+    cachedCatalog = JSON.parse(readFileSync(catalogPath, 'utf8'));
+    return cachedCatalog;
+  } catch {
+    return { stats: { tools: 0, categories: 0, red: 0, blue: 0, both: 0 }, categories: [], tools: [] };
+  }
+}
+
+/**
+ * Search the bundled 315-tool HackingTool security catalog (`plugins/hackingtool/tools_catalog.json`).
+ * @param {{ q?: string, team?: string, category?: string, limit?: number }} [query]
+ * @returns {{ stats: object, categories: object[], total: number, tools: object[] }}
+ */
+export function searchHackingTools(query = {}) {
+  const cat = loadToolsCatalog();
+  const q = String(query.q || '').trim().toLowerCase();
+  const team = String(query.team || '').trim().toLowerCase();
+  const category = String(query.category || '').trim().toLowerCase();
+  const limit = Math.max(1, Math.min(200, Number(query.limit) || 40));
+
+  const matched = (cat.tools || []).filter((t) => {
+    if (team && team !== 'all' && String(t.team || '').toLowerCase() !== team && String(t.team || '').toLowerCase() !== 'both') {
+      return false;
+    }
+    if (category && category !== 'all' && String(t.category_id || '').toLowerCase() !== category) {
+      return false;
+    }
+    if (!q) return true;
+    const hay = `${t.title || ''} ${t.id || ''} ${t.description || ''} ${t.category || ''} ${(t.tags || []).join(' ')}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  return {
+    stats: cat.stats || { tools: (cat.tools || []).length, categories: (cat.categories || []).length },
+    categories: (cat.categories || []).map((c) => ({ id: c.id, title: c.title, team: c.team, count: c.tool_count })),
+    total: matched.length,
+    tools: matched.slice(0, limit).map((t) => ({
+      id: t.id,
+      title: t.title,
+      team: t.team,
+      phase: t.phase,
+      category: t.category,
+      category_id: t.category_id,
+      description: t.description,
+      run: Array.isArray(t.run) ? t.run[0] || '' : '',
+      install: t.install && Array.isArray(t.install.commands) ? t.install.commands[0] || '' : '',
+      usage: Array.isArray(t.usage) ? t.usage.slice(0, 3) : [],
+      url: t.url || '',
+      tags: Array.isArray(t.tags) ? t.tags.slice(0, 5) : [],
+    })),
+  };
+}
+
+/**
+ * List user drop-in hot modules and custom 3D `.obj` mask files in `~/.chappa/modules`.
+ * @returns {{ dir: string, modules: Array<{ name: string, kind: string, size: number }>, customMaskObj: string | null }}
+ */
+export function listHotModules() {
+  const dir = path.join(chappaHomeDir(), 'modules');
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+  } catch {
+    // Directory creation best-effort.
+  }
+  const modules = [];
+  let customMaskObj = null;
+  if (existsSync(dir)) {
+    for (const entry of readdirSync(dir)) {
+      if (entry.startsWith('.')) continue;
+      const full = path.join(dir, entry);
+      try {
+        const st = statSync(full);
+        if (!st.isFile()) continue;
+        const ext = path.extname(entry).toLowerCase();
+        const kind = ext === '.obj' ? 'mask-obj' : ext === '.js' || ext === '.mjs' ? 'script' : ext === '.css' ? 'style' : 'asset';
+        if (ext === '.obj' && !customMaskObj) customMaskObj = entry;
+        modules.push({ name: entry, kind, size: st.size });
+      } catch {
+        // Ignore transient or unreadable file.
+      }
+    }
+  }
+  return { dir, modules, customMaskObj };
+}
+
+/**
+ * Read the first custom `.obj` 3D mask mesh from `~/.chappa/modules`, if present.
+ * @returns {{ name: string, content: string } | null}
+ */
+export function readCustomMaskObj() {
+  const { dir, customMaskObj } = listHotModules();
+  if (!customMaskObj) return null;
+  try {
+    return { name: customMaskObj, content: readFileSync(path.join(dir, customMaskObj), 'utf8') };
+  } catch {
+    return null;
+  }
+}
+
+function parseSemver(tag) {
+  const m = String(tag || '').replace(/^v/i, '').match(/^(\d+)\.(\d+)\.(\d+)/);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [0, 0, 0];
+}
+
+function isNewerSemver(latest, current) {
+  const a = parseSemver(latest);
+  const b = parseSemver(current);
+  for (let i = 0; i < 3; i++) {
+    if (a[i] > b[i]) return true;
+    if (a[i] < b[i]) return false;
+  }
+  return false;
+}
+
+/**
+ * Check GitHub Releases for a newer Chappa V3 Desktop Installer (`.exe`) build.
+ * @param {string} [currentVersion]
+ * @param {{ fetchImpl?: typeof fetch }} [opts]
+ * @returns {Promise<Record<string, unknown>>}
+ */
+export async function checkGithubReleaseUpdate(currentVersion = CHAPPA_V3_VERSION, opts = {}) {
+  const fetchImpl = opts.fetchImpl || fetch;
+  try {
+    const res = await fetchImpl(GITHUB_RELEASES_API, {
+      headers: { accept: 'application/vnd.github+json', 'user-agent': 'Chappa-V3-Updater' },
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        currentVersion,
+        updateAvailable: false,
+        error: `GitHub Releases returned HTTP ${res.status}`,
+        releasesPage: 'https://github.com/wearecyberrock/chappa-V3-deepseek-harness/releases',
+      };
+    }
+    const list = await res.json();
+    const releases = Array.isArray(list) ? list.filter((r) => !r.draft) : [];
+    const latest = releases[0];
+    if (!latest) {
+      return {
+        ok: true,
+        currentVersion,
+        latestVersion: currentVersion,
+        updateAvailable: false,
+        releasesPage: 'https://github.com/wearecyberrock/chappa-V3-deepseek-harness/releases',
+      };
+    }
+    const tag = String(latest.tag_name || '').replace(/^v/i, '');
+    const assets = Array.isArray(latest.assets) ? latest.assets : [];
+    const exeAsset = assets.find((a) => /\.exe$/i.test(String(a.name || '')));
+    return {
+      ok: true,
+      currentVersion,
+      latestVersion: tag || currentVersion,
+      updateAvailable: isNewerSemver(tag, currentVersion),
+      releaseName: latest.name || latest.tag_name || '',
+      releaseUrl: latest.html_url || 'https://github.com/wearecyberrock/chappa-V3-deepseek-harness/releases',
+      downloadUrl: exeAsset ? exeAsset.browser_download_url : (latest.html_url || ''),
+      assetName: exeAsset ? exeAsset.name : '',
+      assetSize: exeAsset ? exeAsset.size : 0,
+      publishedAt: latest.published_at || '',
+      notes: String(latest.body || '').slice(0, 600),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      currentVersion,
+      updateAvailable: false,
+      error: err?.message || 'Unable to reach GitHub Releases',
+      releasesPage: 'https://github.com/wearecyberrock/chappa-V3-deepseek-harness/releases',
+    };
+  }
 }

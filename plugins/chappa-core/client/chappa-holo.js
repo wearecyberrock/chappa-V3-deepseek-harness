@@ -773,55 +773,69 @@
 
   function mountGodsEyeHologram(panel, wrap, opts) {
     const data = opts.data || {};
+    const base = (window.ChappaCore && window.ChappaCore.base) || '/chappa-core';
+    const focus = data.focus || (window.ChappaCore && window.ChappaCore.godsEyeState ? window.ChappaCore.godsEyeState().focus : null);
+    const hash = (focus && typeof focus.lat === 'number' && typeof focus.lon === 'number')
+      ? `#v=2&lat=${focus.lat.toFixed(5)}&lon=${focus.lon.toFixed(5)}&alt=${Math.round(focus.alt || 850000)}`
+      : '';
+    const realUrl = `${base}/godseye/?welcome=0${hash}`;
+
     wrap.innerHTML = `<div class="cc-stage-shell">
       <div class="cc-stage-bar">
-        <span style="color:var(--cc-holo-2);font-weight:700;letter-spacing:0.12em">◎ GOD'S EYE TACTICAL PROJECTION</span>
-        <button type="button" class="cc-act-btn primary" style="padding:3px 10px;margin-left:auto" data-go="full">⤢ Switch Full God's Eye</button>
+        <span style="color:var(--cc-holo-2);font-weight:700;letter-spacing:0.12em">◎ FULL GOD'S EYE VIEW · 3D CESIUM</span>
+        <button type="button" class="cc-act-btn" style="padding:3px 9px;margin-left:auto" data-go="mode">Tactical Overlay</button>
+        <button type="button" class="cc-act-btn primary" style="padding:3px 10px" data-go="full">⤢ Full Workspace</button>
       </div>
-      <div class="cc-stage-work" data-view="stage"><div class="cc-stage-view" style="padding:0"><div class="cc-globe-host"></div></div></div>
+      <div class="cc-stage-work" data-view="stage"><div class="cc-stage-view" style="padding:0">
+        <iframe class="cc-holo-iframe" src="${esc(realUrl)}" allow="geolocation; fullscreen; clipboard-read; clipboard-write" title="Full God's Eye View"></iframe>
+        <div class="cc-globe-host" hidden></div>
+      </div></div>
     </div>`;
-    const host = wrap.querySelector('.cc-globe-host');
-    const core = window.ChappaCore;
-    const state = (core && core.godsEyeState) ? core.godsEyeState() : { pins: [], arcs: [], focus: null };
-    const pins = Array.isArray(data.pins) && data.pins.length ? data.pins : state.pins;
-    const arcs = Array.isArray(data.arcs) && data.arcs.length ? data.arcs : state.arcs;
-    const focus = data.focus || state.focus;
 
-    if (window.ChappaGlobe) {
-      const globe = window.ChappaGlobe.mount(host, {
-        pins,
-        arcs,
-        focus,
-        onPinClick(pin) {
-          summon({
-            media: 'dossier',
-            title: `GEO INTEL · ${pin.label}`,
-            position: 'right',
-            data: {
-              entityType: 'GEOSPATIAL TARGET',
-              target: pin.label,
-              verdict: String(pin.severity || 'TRACKED').toUpperCase(),
-              severity: pin.severity || 'info',
-              riskScore: pin.severity === 'critical' ? 92 : pin.severity === 'high' ? 78 : pin.severity === 'medium' ? 52 : 20,
-              summary: pin.notes || `Tracked spatial target at ${pin.lat}, ${pin.lon}.`,
-              metrics: [
-                { label: 'Coordinates', value: `${pin.lat}, ${pin.lon}` },
-                { label: 'IP Address', value: pin.ip || 'N/A' },
-                { label: 'ASN / Infra', value: pin.asn || 'N/A' },
-                { label: 'Category', value: pin.kind || 'Tactical Pin' },
-              ],
-              pin,
-            },
-          });
-        },
-      });
-      panel._chappaCleanup = () => globe.destroy();
-      panel._chappaGlobe = globe;
-    }
+    const iframe = wrap.querySelector('.cc-holo-iframe');
+    const host = wrap.querySelector('.cc-globe-host');
+    const modeBtn = wrap.querySelector('[data-go="mode"]');
+    let globe = null;
+    let showingOverlay = false;
+
+    modeBtn.addEventListener('click', () => {
+      showingOverlay = !showingOverlay;
+      iframe.hidden = showingOverlay;
+      host.hidden = !showingOverlay;
+      modeBtn.textContent = showingOverlay ? 'Full Cesium 3D' : 'Tactical Overlay';
+      if (showingOverlay && !globe && window.ChappaGlobe) {
+        const core = window.ChappaCore;
+        const state = (core && core.godsEyeState) ? core.godsEyeState() : { pins: [], arcs: [], focus: null };
+        globe = window.ChappaGlobe.mount(host, {
+          pins: Array.isArray(data.pins) && data.pins.length ? data.pins : state.pins,
+          arcs: Array.isArray(data.arcs) && data.arcs.length ? data.arcs : state.arcs,
+          focus: focus || state.focus,
+        });
+        panel._chappaGlobe = globe;
+      }
+      if (globe) globe.setPaused(!showingOverlay);
+    });
+
+    panel._chappaCleanup = () => { if (globe) globe.destroy(); };
     wrap.querySelector('[data-go="full"]').addEventListener('click', () => {
       dismiss(panel);
       if (window.ChappaCore && window.ChappaCore.openView) window.ChappaCore.openView('godseye');
     });
+  }
+
+  function mountTerminalHologram(panel, wrap, opts) {
+    const data = opts.data || {};
+    if (window.ChappaTerminal) {
+      const term = window.ChappaTerminal.mount(wrap, {
+        shell: data.shell || 'auto',
+        command: data.command || '',
+        hidePop: true,
+      });
+      panel._chappaCleanup = () => term.destroy();
+      panel._chappaTerm = term;
+    } else {
+      wrap.innerHTML = '<div class="cc-holo-text">Streaming terminal module is loading...</div>';
+    }
   }
 
   function wireDossierActions(wrap, dossier) {
@@ -933,6 +947,8 @@
       mountInteractiveChart(wrap, o.data || o.body);
     } else if (media === 'godseye') {
       mountGodsEyeHologram(p, wrap, o);
+    } else if (media === 'terminal') {
+      mountTerminalHologram(p, wrap, o);
     } else if (media === 'table') {
       const tdata = o.data || (typeof o.body === 'string' ? (() => { try { return JSON.parse(o.body); } catch { return {}; } })() : {});
       wrap.innerHTML = buildTableHtml(tdata);

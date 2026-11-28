@@ -1,0 +1,160 @@
+name: Build Chappa V3 Windows Setup.exe
+
+on:
+  push:
+    branches: [master, main]
+    tags: ["v*"]
+    paths:
+      - "plugins/**"
+      - "chappa-desktop/**"
+      - "CHAPPA_V3_USER_GUIDE.md"
+      - ".github/workflows/build-chappa-v3-desktop.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-chappa-v3-windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Chappa V3 repository with full submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup pnpm 11
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.28.5
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "pnpm"
+
+      - name: Verify all Chappa V3 plugin tests pass
+        shell: pwsh
+        run: |
+          node --test plugins/chappa-core/test.mjs
+          node --test plugins/threat-intel/test.mjs
+          node --test plugins/telemetry-ingest/test.mjs
+
+      - name: Build Full DeepSeek Harness artifacts
+        shell: pwsh
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build:artifacts
+
+      - name: Build Full God's Eye View (3D Cesium + MCP panel)
+        working-directory: plugins/gods-eye-view/app
+        shell: pwsh
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+          npm run build:panel
+
+      - name: Build Full Vigil AI SOC React Console
+        working-directory: plugins/vigil/app/clients/web
+        shell: pwsh
+        run: |
+          npm install --no-audit --no-fund
+          $env:VITE_DEV_MODE = "true"
+          npm run build
+
+      - name: Stage self-contained Full DeepSeek Harness + Portable Node 24 + All 6 Chappa V3 Plugins
+        shell: pwsh
+        run: |
+          $res = "chappa-desktop/resources"
+          if (Test-Path $res) { Remove-Item -Recurse -Force $res }
+          New-Item -ItemType Directory -Force -Path "$res/node", "$res/dsh", "$res/plugins" | Out-Null
+
+          # 1. Portable Node 24 binary so Windows users need zero Node.js installed
+          $nodeExe = (Get-Command node).Source
+          Copy-Item -Force $nodeExe "$res/node/node.exe"
+
+          # 2. Deploy production Full DeepSeek Harness CLI + Web Frontend + all @deepseek-ai/* host/client packages
+          pnpm deploy --filter @deepseek-ai/dsh --prod --legacy "$res/dsh"
+
+          # 3. Stage all 6 Chappa V3 plugins (excluding heavy caches/.git)
+          foreach ($plug in @("chappa-core", "gods-eye-view", "vigil", "threat-intel", "telemetry-ingest", "hackingtool")) {
+            $src = "plugins/$plug"
+            $dst = "$res/plugins/$plug"
+            robocopy $src $dst /E /XD .git .venv __pycache__ .pytest_cache /XF *.pyc | Out-Null
+            if ($LASTEXITCODE -ge 8) { throw "robocopy failed for $plug with exit code $LASTEXITCODE" }
+          }
+
+          # 4. Install the 5 Cordis JS plugins into dsh/node_modules/@chappa/* and register in dsh/package.json
+          $scopeDir = "$res/dsh/node_modules/@chappa"
+          New-Item -ItemType Directory -Force -Path $scopeDir | Out-Null
+          $pkgPath = "$res/dsh/package.json"
+          $pkg = Get-Content $pkgPath -Raw | ConvertFrom-Json
+          foreach ($entry in @(
+            @{ folder = "chappa-core"; name = "core" },
+            @{ folder = "gods-eye-view"; name = "gods-eye-view" },
+            @{ folder = "vigil"; name = "vigil" },
+            @{ folder = "threat-intel"; name = "threat-intel" },
+            @{ folder = "telemetry-ingest"; name = "telemetry-ingest" }
+          )) {
+            $src = "plugins/$($entry.folder)"
+            $dst = "$scopeDir/$($entry.name)"
+            robocopy $src $dst /E /XD app .git node_modules /XF *.log | Out-Null
+            if ($LASTEXITCODE -ge 8) { throw "robocopy failed for @chappa/$($entry.name)" }
+            $pkg.dependencies | Add-Member -Force -NotePropertyName "@chappa/$($entry.name)" -NotePropertyValue "0.1.0"
+          }
+          $pkg | ConvertTo-Json -Depth 12 | Set-Content -Encoding UTF8 $pkgPath
+          $global:LASTEXITCODE = 0
+
+      - name: Build Chappa V3 Windows Setup.exe (Electron Builder NSIS)
+        working-directory: chappa-desktop
+        shell: pwsh
+        run: |
+          npm install --no-audit --no-fund
+          npm run dist:win
+
+      - name: Compute SHA-256 Checksum
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path chappa-desktop/dist -Filter "*.exe" | Select-Object -First 1
+          if (-not $exe) { throw "No Setup.exe produced in chappa-desktop/dist" }
+          $hash = (Get-FileHash -Algorithm SHA256 $exe.FullName).Hash.ToLower()
+          "$hash  $($exe.Name)" | Set-Content -Encoding UTF8 "chappa-desktop/dist/SHA256SUMS.txt"
+          Write-Host "Built: $($exe.Name) ($([math]::Round($exe.Length / 1MB, 1)) MB) sha256=$hash"
+
+      - name: Upload Windows Setup.exe Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chappa-V3-Windows-Setup
+          path: |
+            chappa-desktop/dist/*.exe
+            chappa-desktop/dist/SHA256SUMS.txt
+            CHAPPA_V3_USER_GUIDE.md
+
+      - name: Publish GitHub Release with Direct Setup.exe Download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v3.0.0-alpha
+          name: "Chappa V3.0.0 Alpha — Full DeepSeek Harness + Real God's Eye View + Vigil AI SOC + Streaming Terminal"
+          body: |
+            ## Chappa V3.0.0 Alpha — Windows Desktop Setup.exe
+
+            **Full local replacement for plain DeepSeek Desktop** — bundles **Full DeepSeek Harness**, portable **Node.js 24**, **Real 3D God's Eye View (Cesium)**, **Full Vigil AI SOC Console**, **Interactive Streaming Ubuntu/WSL/PowerShell Terminal**, **Assimilis 3D Hologram Popups**, **315-Tool HackingTool Catalog**, and **Fish Audio Voice Studio**.
+
+            ### Auto-Updating Installer
+            - Run **`Chappa-V3-Setup-3.0.0.exe`** right over any future or previous install.
+            - Built-in GitHub Releases semver updater notifies you automatically on new versions while preserving `~/.dsh` (DeepSeek sessions & accounts) and `~/.chappa` (Voice keys, Vigil PostgreSQL database, pins, custom `.obj` 3D masks).
+
+            ### Highlights
+            - **100% Native DeepSeek Harness (`Alt+1`)** + collapsible Panel Mode Switcher so every native DeepSeek panel works untouched.
+            - **Full Real God's Eye View (`Alt+G`)** reverse-proxied at `/chappa-core/godseye/` with 3D Cesium globe, 30 MCP tools, live pins & smooth `chappa:flyTo` flights.
+            - **Full Real Vigil AI SOC (`Alt+S`)** reverse-proxied at `/chappa-core/vigil/` with zero-root PostgreSQL + React SOC console + 35 MCP tools.
+            - **Interactive Streaming Terminal (`Alt+T`)** for Ubuntu/WSL Bash, PowerShell & CMD, usable full-screen or inside a floating Assimilis Hologram popup.
+            - **Chappa V3 Ops Drawer (`Alt+X`)**: Local Runtime Supervisor, 315-tool searchable catalog with 1-click "Run in Terminal", Defensive Posture Check, Gmail OSINT Dossier, and Vigil Quick Triage.
+          files: |
+            chappa-desktop/dist/*.exe
+            chappa-desktop/dist/SHA256SUMS.txt
+            CHAPPA_V3_USER_GUIDE.md
+          draft: false
+          prerelease: true

@@ -1,0 +1,70 @@
+# Chappa V3 — Desktop User Guide (Full DeepSeek Harness Edition)
+
+**Chappa V3** is Agentsar / Cyberrock's full local-first cybersecurity and autonomous engineering workstation built directly on **DeepSeek Harness**. You can replace plain DeepSeek Desktop with Chappa V3 and keep **100% of native DeepSeek Harness features** alongside **Full God's Eye View (3D Cesium)**, **Full Vigil AI SOC**, an **Interactive Streaming Terminal (Ubuntu / WSL / PowerShell)**, **Assimilis 3D Hologram Popups**, a **315-Tool HackingTool Ops Drawer**, and the **Fish Audio Voice Studio**.
+
+---
+
+## 1. Windows Quick Start (Auto-Updating Setup.exe)
+
+1. Download **`Chappa-V3-Setup-3.0.0.exe`** from the [Agentsar Software Hub](https://agentsar.com/#chappa-v3) or [GitHub Releases](https://github.com/wearecyberrock/chappa-V3-deepseek-harness/releases).
+2. Double-click the installer (zero Node.js or Docker required — portable Node 24 + Full DeepSeek Harness + pre-built God's Eye View 3D Cesium are bundled inside).
+3. Launch **Chappa V3** from your Desktop or Start Menu.
+4. **Updating later:** Chappa V3 checks GitHub Releases automatically on launch (and via **Chappa V3 -> Check for Updates...** or the **Ops -> Runtime** drawer). Run any newer `Chappa-V3-Setup-*.exe` right over your existing install — your DeepSeek sessions (`~/.dsh`), Voice keys, Vigil PostgreSQL database, and custom `~/.chappa/modules` are preserved automatically.
+
+### Using Ubuntu (WSL) on Windows
+If you already have **Ubuntu (WSL)** installed on your Windows desktop:
+- Open the **Terminal** tab (`Alt+T`) and select **Ubuntu / WSL Bash** from the shell selector for a full interactive Ubuntu PTY streamed directly inside Chappa V3.
+- You can also switch between **Ubuntu / WSL**, **PowerShell**, and **CMD** tabs side by side, or pop any terminal out into a draggable Assimilis Hologram window.
+
+---
+
+## 2. Native Ubuntu / Linux 1-Command Install
+
+On Ubuntu 22.04 / 24.04 (native Linux or inside WSL):
+
+```bash
+git clone --recursive https://github.com/wearecyberrock/chappa-V3-deepseek-harness.git
+cd chappa-V3-deepseek-harness
+./install-chappa-v3.sh
+```
+
+The installer automatically:
+- Initializes both real upstream submodules (`plugins/gods-eye-view/app` and `plugins/vigil/app`).
+- Builds the full photorealistic 3D Cesium **God's Eye View** globe and MCP panel.
+- Creates the Python `.venv` and builds the full **Vigil AI SOC** React console.
+- Installs all 6 Chappa V3 plugins and skills into `~/.dsh`.
+
+---
+
+## 3. Panel Mode Switcher & Full DeepSeek Functions
+
+Chappa V3 never removes or breaks native DeepSeek Harness UI. Use the collapsible top bar (or hotkeys) to switch seamlessly at any time:
+
+| Mode | Shortcut | What It Opens |
+|---|---|---|
+| **DeepSeek** | `Alt+1` | **100% Native DeepSeek Harness** (all chats, sessions, file explorer, diffs, models, settings, native tools). Click **`«`** on the mode bar to collapse it to a tiny corner pill. |
+| **3D Core** | `Alt+C` | Full-bleed Chappa V2/V3 3D Binary Hacker Mask command stage with Matrix rain, live service KPIs, 4 orbital quick-launch nodes, and futuristic command bar. |
+| **God's Eye** | `Alt+G` | **Full Real God's Eye View** (photorealistic 3D Cesium globe, 30 spatial intel feeds, live pin plotting, smooth `chappa:flyTo` camera flights, plus optional Tactical Overlay toggle). |
+| **Vigil SOC** | `Alt+S` | **Full Real Vigil AI SOC** (FastAPI + zero-root PostgreSQL 16 + optional Redis + React SOC Console with Cases, Triage Queue, Agents & Workflows, and 35 MCP tools). |
+| **Terminal** | `Alt+T` | **Interactive Streaming Terminal** (real PTY over SSE for Ubuntu/Bash, WSL Ubuntu, PowerShell, CMD) with ANSI color output, Ctrl+C, multi-tab sessions, and 1-click launch from the 315-tool catalog. |
+| **Ops** | `Alt+X` | Slide-over **Chappa V3 Ops Drawer**: Local Runtime Supervisor (Start/Restart/Stop), **315-Tool Security Catalog** with "Run in Terminal", Defensive Posture Check (DNS/TLS/Headers), Gmail/Email OSINT Lookup, Vigil Quick Triage, `~/.chappa/modules` hot modules / custom `.obj` 3D mask, and Update Checker. |
+| **Diagrams** | `Alt+H` | Interactive Holographic Diagram popup (Mermaid / JSON / SVG with pan, zoom, LR/TD layout toggle, live split code editor, and SVG export). |
+| **Voice Studio** | `Alt+V` | Fish Audio TTS (**Ultron**, **JARVIS**, **Roamie**, custom & cloned voices), `edge-tts` / browser fallback, Talk-to-Text (`Alt+M`), Hands-Free loop (`Alt+L`), and 6 themes. |
+
+---
+
+## 4. Assimilis Hologram Popups
+
+Type natural requests in DeepSeek chat or the 3D Core command bar:
+- **`Look up info on user@gmail.com`** -> Runs passive DNS/MX/SPF/DMARC & Gravatar OSINT and projects an **Assimilis Hologram Dossier** popup + plots infrastructure on **Full God's Eye View**.
+- **`Posture check github.com`** -> Inspects DNS, TLS certificate chain, HSTS, CSP, XFO, XCTO and projects a graded Hologram Dossier.
+- **`Draw attack kill-chain diagram`** -> Projects a draggable, zoomable holographic Mermaid/SVG diagram with Split Code Editor.
+- **`Open terminal popup`** -> Summons an interactive streaming Ubuntu/WSL/PowerShell terminal inside a movable hologram window.
+
+---
+
+## 5. Data & Privacy Locations
+
+- **DeepSeek Harness profile & sessions:** `~/.dsh/`
+- **Chappa V3 config, voice keys (`0600`), zero-root PostgreSQL (`15432`), logs, and hot modules / custom `.obj` masks:** `~/.chappa/`
+- All keys stay strictly on your local machine and are never transmitted except directly to the provider you configure.

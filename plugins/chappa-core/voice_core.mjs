@@ -27,14 +27,22 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  CHAPPA_V3_VERSION,
+  checkGithubReleaseUpdate,
   focusGodsEye,
   getGodsEyeState,
+  inspectHostPosture,
+  listHotModules,
   lookupEmailOsint,
   plotGodsEye,
   pollHudEvents,
-  probeLocalService,
   pushHudEvent,
+  readCustomMaskObj,
+  searchHackingTools,
 } from './hud_bus.mjs';
+import { proxyGodsEye, proxyVigil } from './reverse_proxy.mjs';
+import { createRuntimeSupervisor } from './runtime_supervisor.mjs';
+import { createTerminalManager } from './terminal_stream.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT_DIR = path.join(HERE, 'client');
@@ -519,6 +527,7 @@ const ASSETS = {
   'chappa-core.js': 'application/javascript; charset=utf-8',
   'chappa-holo.js': 'application/javascript; charset=utf-8',
   'chappa-globe.js': 'application/javascript; charset=utf-8',
+  'chappa-terminal.js': 'application/javascript; charset=utf-8',
   'chappa-core.css': 'text/css; charset=utf-8',
   'chappa-holo.css': 'text/css; charset=utf-8',
   'theme.css': 'text/css; charset=utf-8',
@@ -574,8 +583,10 @@ export function createChappaCoreHandler(opts = {}) {
   const base = opts.basePath || BASE_PATH;
   const canWrite = opts.canWrite || (() => true);
   const fetchImpl = opts.fetchImpl || fetch;
+  const supervisor = opts.supervisor || createRuntimeSupervisor({ fetchImpl });
+  const terminals = opts.terminals || createTerminalManager();
 
-  return async function handle(req, res, peer) {
+  const handle = async function handle(req, res, peer) {
     const url = new URL(String(req.url || '/'), 'http://localhost');
     if (url.pathname !== base && !url.pathname.startsWith(`${base}/`)) return false;
     const sub = url.pathname.slice(base.length) || '/';
@@ -585,6 +596,26 @@ export function createChappaCoreHandler(opts = {}) {
     };
 
     try {
+      // --- Same-origin reverse proxies to REAL Full God's Eye View & Full Vigil AI SOC ---
+      if (sub === '/godseye' || sub.startsWith('/godseye/')) {
+        await proxyGodsEye(req, res, {
+          basePath: base,
+          subPath: sub.slice('/godseye'.length),
+          query: url.search,
+          supervisor,
+        });
+        return true;
+      }
+      if (sub === '/vigil' || sub.startsWith('/vigil/')) {
+        await proxyVigil(req, res, {
+          basePath: base,
+          subPath: sub.slice('/vigil'.length),
+          query: url.search,
+          supervisor,
+        });
+        return true;
+      }
+
       if (method === 'GET' && (sub === '/' || sub === '/demo')) {
         res.statusCode = 200;
         res.setHeader('content-type', ASSETS['demo.html']);
@@ -604,7 +635,10 @@ export function createChappaCoreHandler(opts = {}) {
         return true;
       }
       if (method === 'GET' && sub === '/api/status') {
-        sendJson(res, 200, await getStatus());
+        const st = await getStatus();
+        st.version = CHAPPA_V3_VERSION;
+        st.platform = process.platform;
+        sendJson(res, 200, st);
         return true;
       }
       if (method === 'GET' && sub === '/api/voices') {
@@ -817,21 +851,128 @@ export function createChappaCoreHandler(opts = {}) {
         }
         return true;
       }
-      if (sub === '/api/services/status' && method === 'GET') {
-        const cfg = loadConfig();
-        const vigilCandidates = Array.from(new Set([cfg.settings.vigilUrl, 'http://127.0.0.1:6987', 'http://127.0.0.1:16987']));
-        const godsCandidates = Array.from(new Set([cfg.settings.godsEyeUrl, 'http://127.0.0.1:4173', 'http://127.0.0.1:14173']));
-        const probeFirst = async (urls) => {
-          for (const u of urls) {
-            const p = await probeLocalService(u, 450, fetchImpl);
-            if (p.live) return p;
-          }
-          return { live: false, url: urls[0] || '', status: 0 };
-        };
-        const [vigil, godseye] = await Promise.all([probeFirst(vigilCandidates), probeFirst(godsCandidates)]);
-        sendJson(res, 200, { ok: true, services: { vigil, godseye }, godsEyePins: getGodsEyeState().pins.length });
+      if (sub === '/api/osint/posture' && method === 'POST') {
+        const body = await readJson(req);
+        try {
+          const dossier = await inspectHostPosture(String(body.host || ''), {
+            resolver: opts.dnsResolver,
+            fetchImpl,
+            tlsProbe: opts.tlsProbe,
+          });
+          sendJson(res, 200, { ok: true, dossier });
+        } catch (e) {
+          throw new VoiceError(e.message || 'Invalid hostname', 400);
+        }
         return true;
       }
+      if (sub === '/api/hackingtool/search' && method === 'GET') {
+        const result = searchHackingTools({
+          q: url.searchParams.get('q') || '',
+          team: url.searchParams.get('team') || '',
+          category: url.searchParams.get('category') || '',
+          limit: Number(url.searchParams.get('limit') || 40),
+        });
+        sendJson(res, 200, { ok: true, ...result });
+        return true;
+      }
+      if (sub === '/api/modules' && method === 'GET') {
+        sendJson(res, 200, { ok: true, ...listHotModules() });
+        return true;
+      }
+      if (sub === '/api/custom-mask.obj' && method === 'GET') {
+        const obj = readCustomMaskObj();
+        if (!obj) {
+          sendJson(res, 404, { ok: false, error: 'No custom .obj mask found in ~/.chappa/modules' });
+          return true;
+        }
+        res.statusCode = 200;
+        res.setHeader('content-type', 'text/plain; charset=utf-8');
+        res.setHeader('x-chappa-mask-file', obj.name);
+        res.end(obj.content);
+        return true;
+      }
+      if (sub === '/api/updates/check' && method === 'GET') {
+        const info = await checkGithubReleaseUpdate(CHAPPA_V3_VERSION, { fetchImpl });
+        sendJson(res, 200, info);
+        return true;
+      }
+      if (sub === '/api/services/status' && method === 'GET') {
+        const services = await supervisor.getStatus();
+        sendJson(res, 200, {
+          ok: true,
+          services,
+          godsEyePins: getGodsEyeState().pins.length,
+          terminalSessions: terminals.listSessions().length,
+        });
+        return true;
+      }
+      if (sub === '/api/services/control' && method === 'POST') {
+        write();
+        const body = await readJson(req);
+        const service = String(body.service || '').toLowerCase();
+        const action = String(body.action || 'start').toLowerCase();
+        let result;
+        if (action === 'stop') result = await supervisor.stopService(service);
+        else if (action === 'restart') result = await supervisor.restartService(service);
+        else result = await supervisor.startService(service);
+        const services = await supervisor.getStatus();
+        sendJson(res, result.ok === false ? 400 : 200, { ...result, services });
+        return true;
+      }
+      // --- Interactive Streaming Terminal (PTY / WSL Ubuntu / PowerShell) ---
+      if (sub === '/api/terminal/sessions' && method === 'GET') {
+        sendJson(res, 200, { ok: true, platform: process.platform, sessions: terminals.listSessions() });
+        return true;
+      }
+      if (sub === '/api/terminal/sessions' && method === 'POST') {
+        write();
+        const body = await readJson(req);
+        const session = terminals.createSession({
+          shell: body.shell || 'auto',
+          cwd: body.cwd || '',
+          cols: body.cols,
+          rows: body.rows,
+        });
+        sendJson(res, 200, { ok: true, session });
+        return true;
+      }
+      const termStreamMatch = /^\/api\/terminal\/sessions\/([a-zA-Z0-9_-]+)\/stream$/u.exec(sub);
+      if (termStreamMatch && method === 'GET') {
+        if (!terminals.streamSession(termStreamMatch[1], req, res)) {
+          sendJson(res, 404, { ok: false, error: 'Terminal session not found' });
+        }
+        return true;
+      }
+      const termInputMatch = /^\/api\/terminal\/sessions\/([a-zA-Z0-9_-]+)\/input$/u.exec(sub);
+      if (termInputMatch && method === 'POST') {
+        write();
+        const body = await readJson(req);
+        const ok = body.signal
+          ? terminals.sendSignal(termInputMatch[1], String(body.signal))
+          : terminals.writeInput(termInputMatch[1], body.data);
+        if (!ok) {
+          sendJson(res, 404, { ok: false, error: 'Terminal session not running' });
+          return true;
+        }
+        sendJson(res, 200, { ok: true });
+        return true;
+      }
+      const termResizeMatch = /^\/api\/terminal\/sessions\/([a-zA-Z0-9_-]+)\/resize$/u.exec(sub);
+      if (termResizeMatch && method === 'POST') {
+        write();
+        const body = await readJson(req);
+        const ok = terminals.resizeSession(termResizeMatch[1], body.cols, body.rows);
+        sendJson(res, ok ? 200 : 404, { ok });
+        return true;
+      }
+      const termDelMatch = /^\/api\/terminal\/sessions\/([a-zA-Z0-9_-]+)$/u.exec(sub);
+      if (termDelMatch && method === 'DELETE') {
+        write();
+        const ok = terminals.closeSession(termDelMatch[1]);
+        sendJson(res, ok ? 200 : 404, { ok });
+        return true;
+      }
+
       sendJson(res, 404, { ok: false, error: 'not found' });
       return true;
     } catch (err) {
@@ -840,6 +981,14 @@ export function createChappaCoreHandler(opts = {}) {
       return true;
     }
   };
+
+  handle.supervisor = supervisor;
+  handle.terminals = terminals;
+  handle.dispose = () => {
+    terminals.closeAll();
+    supervisor.shutdownAll();
+  };
+  return handle;
 }
 
 /** @returns {boolean} True when a client asset bundle is present next to this module. */
