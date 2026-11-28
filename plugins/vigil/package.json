@@ -1,0 +1,39 @@
+{
+  "name": "@chappa/vigil",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Vigil AI SOC plugin for DeepSeek Harness: full defensive Security Operations Center backend, React SOC console, and all 35 real MCP tools for findings, cases, kill chains, IOCs, evidence, ATT&CK rollups, hunt replay, and human-approved containment.",
+  "type": "module",
+  "main": "./index.js",
+  "icon": "./icon.svg",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "files": [
+    "index.js",
+    "vigil_mcp.mjs",
+    "cordis.patch.yml",
+    "icon.svg",
+    "skills",
+    "install.sh",
+    "install.ps1",
+    "README.md"
+  ],
+  "engines": {
+    "dsh": ">=0.2.0 <0.3.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*"
+  },
+  "scripts": {
+    "test": "node --test ./test.mjs"
+  }
+}

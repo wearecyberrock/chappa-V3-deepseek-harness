@@ -1,0 +1,18 @@
+# @chappa/vigil DeepSeek Harness bundle patch.
+#
+# Install with:
+#   dsh plugin --profile desktop add ./plugins/vigil
+#   dsh plugin --profile web add ./plugins/vigil
+#
+# Or run ./install.sh (Linux/macOS/WSL) / .\install.ps1 (Windows) to build
+# the full Vigil AI SOC app and register it in a profile directly.
+- insert:
+    - id: vigil
+      name: '@chappa/vigil'
+      config:
+        toolLoading: on-demand
+        autoStart: true
+        autoStartWeb: true
+        host: 127.0.0.1
+        port: 6987
+        startupTimeoutMs: 90000
