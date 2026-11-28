@@ -1,0 +1,29 @@
+# chappa-hackingtool bundle patch.
+#
+# The paths below are placeholders: run `install.ps1` once on the target machine
+# and it rewrites this file with the real install directory and WSL distribution,
+# then registers the row in the user's profile. A bundle cannot know where it was
+# downloaded to, and the agent needs absolute paths to spawn the server.
+#
+# The row is a plain MCP client pointing at our stdio server. The server runs
+# *inside* the WSL distribution (one long-lived process), so the distro boots
+# once per session instead of once per tool call.
+- insert:
+    - id: chappa-hackingtool
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: hackingtool
+        transport: stdio
+        command: wsl.exe
+        args:
+          - '-d'
+          - '__WSL_DISTRO__'
+          - '-e'
+          - 'env'
+          - 'HACKINGTOOL_CATALOG=__CATALOG_PATH__'
+          - 'HACKINGTOOL_ALLOW_RED=1'
+          - 'HACKINGTOOL_ALLOW_INSTALL=1'
+          - 'python3'
+          - '__SERVER_PATH__'
+        startupTimeoutMs: 180000
+        failOnStartupError: false
