@@ -74,3 +74,21 @@ point `HACKINGTOOL_CATALOG` at an existing copy. Each entry carries `id`,
   are verified.
 - Live execution depends on the local WSL VM being healthy; when the VM is
   wedged, calls fail fast with a message instead of hanging.
+
+## Portable USB / Thumbdrive Offline Vault
+
+Download all 315 catalog tools (238 GitHub source repos shallow-cloned without symlinks,
+41 offline Python wheels, 72 rootless Ubuntu `.deb` packages, 19 Go binaries, plus
+`VAULT_INDEX.md`, `manifest.json`, and `OFFLINE_INSTALL.sh`) onto a removable USB drive:
+
+- **Ubuntu / WSL (gets Git repos + Pip wheels + Ubuntu `.deb`s + Go binaries):**
+  ```bash
+  node plugins/hackingtool/download-to-thumbdrive.mjs --dest /mnt/e/Chappa-Tools-Vault
+  ```
+- **Windows PowerShell (auto-detects your USB drive letter):**
+  ```powershell
+  .\plugins\hackingtool\download-to-thumbdrive.ps1
+  ```
+
+Re-run the same command anytime to resume after an interruption, or pass `--dry-run`,
+`--category <slug>`, `--team red|blue`, `--jobs 4`, or `--update`.
