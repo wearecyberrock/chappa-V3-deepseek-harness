@@ -1,0 +1,17 @@
+# @chappa/gods-eye-view DeepSeek Harness bundle patch.
+#
+# Install with:
+#   dsh plugin --profile desktop add ./plugins/gods-eye-view
+#   dsh plugin --profile web add ./plugins/gods-eye-view
+#
+# Or run ./install.sh (Linux/macOS/WSL) / .\install.ps1 (Windows) to build
+# the full God's Eye View app and register it in a profile directly.
+- insert:
+    - id: gods-eye-view
+      name: '@chappa/gods-eye-view'
+      config:
+        toolLoading: on-demand
+        autoStart: true
+        host: 127.0.0.1
+        port: 4173
+        startupTimeoutMs: 60000

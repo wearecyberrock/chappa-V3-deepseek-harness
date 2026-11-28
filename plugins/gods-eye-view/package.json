@@ -1,0 +1,38 @@
+{
+  "name": "@chappa/gods-eye-view",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "God's Eye View plugin for DeepSeek Harness: full 3D Cesium globe, 30 live geospatial intelligence tools, and MCP App globe panel.",
+  "type": "module",
+  "main": "./index.js",
+  "icon": "./icon.svg",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "files": [
+    "index.js",
+    "gods_eye_mcp.mjs",
+    "cordis.patch.yml",
+    "icon.svg",
+    "install.sh",
+    "install.ps1",
+    "README.md"
+  ],
+  "engines": {
+    "dsh": ">=0.2.0 <0.3.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*"
+  },
+  "scripts": {
+    "test": "node --test ./test.mjs"
+  }
+}

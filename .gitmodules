@@ -1,0 +1,3 @@
+[submodule "plugins/gods-eye-view/app"]
+	path = plugins/gods-eye-view/app
+	url = https://github.com/wearecyberrock/gods-eye-view.git
