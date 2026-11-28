@@ -113,6 +113,34 @@ export function scanNetworkConnections() {
       const remote = splitHostPort(rPart);
       established.push({ proto: 'tcp', local_host: local.host, local_port: local.port, remote_host: remote.host, remote_port: remote.port, process: `${parts[0]}(pid=${parts[1]})` });
     }
+  } else if (process.platform === 'win32') {
+    const out = runCmd('netstat', ['-ano']);
+    for (const line of out.split(/\r?\n/)) {
+      const parts = line.trim().split(/\s+/);
+      if (parts.length < 4) continue;
+      const proto = parts[0].toLowerCase();
+      if (proto !== 'tcp' && proto !== 'udp') continue;
+      const local = splitHostPort(parts[1]);
+      const remote = splitHostPort(parts[2]);
+      if (proto === 'tcp' && parts.length >= 5) {
+        const state = parts[3].toUpperCase();
+        const pid = parts[4];
+        if (state === 'LISTENING' && local.port) {
+          listening.push({ proto, state: 'LISTEN', host: local.host, port: local.port, process: `pid=${pid}` });
+        } else if (state === 'ESTABLISHED' && remote.host) {
+          established.push({
+            proto,
+            local_host: local.host,
+            local_port: local.port,
+            remote_host: remote.host,
+            remote_port: remote.port,
+            process: `pid=${pid}`,
+          });
+        }
+      } else if (proto === 'udp' && local.port) {
+        listening.push({ proto, state: 'UNCONN', host: local.host, port: local.port, process: `pid=${parts[3]}` });
+      }
+    }
   }
 
   const exposed = listening.filter((s) => ['0.0.0.0', '*', '::', '[::]'].includes(String(s.host)));
@@ -141,25 +169,15 @@ function inspectRunningProcesses() {
     { label: 'Encoded PowerShell invocation', re: /powershell(?:\.exe)?\s+.*-(?:e|enc|encodedcommand)\s+[A-Za-z0-9+/=]{20,}/i, sev: 'high', mitre: { 'T1059.001': 0.9 } },
   ];
 
-  const out = process.platform === 'win32'
-    ? ''
-    : runCmd('ps', ['-eo', 'pid=,ppid=,user=,args=']);
   let total = 0;
-  for (const line of out.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    total += 1;
-    const m = /^(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(trimmed);
-    if (!m) continue;
-    const [, pid, ppid, user, cmd] = m;
-    // Ignore our own host_collector / node test runner strings if present
-    if (Number(pid) === process.pid) continue;
+  const checkCmd = (pid, ppid, user, cmd) => {
+    if (Number(pid) === process.pid) return;
     for (const pat of patterns) {
       if (pat.re.test(cmd)) {
         suspicious.push({
           pid: Number(pid),
-          ppid: Number(ppid),
-          user,
+          ppid: Number(ppid) || 0,
+          user: user || 'unknown',
           command: cmd.slice(0, 300),
           reason: pat.label,
           severity: pat.sev,
@@ -168,6 +186,50 @@ function inspectRunningProcesses() {
         break;
       }
     }
+  };
+
+  if (process.platform === 'win32') {
+    const psOut = runCmd(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId)`t$($_.ParentProcessId)`t$($_.Name)`t$($_.CommandLine)" }',
+      ],
+      4000,
+    );
+    if (psOut.trim()) {
+      for (const line of psOut.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        const [pid, ppid, name, ...rest] = trimmed.split('\t');
+        if (!/^\d+$/.test(pid || '')) continue;
+        total += 1;
+        checkCmd(pid, ppid, os.userInfo().username, rest.join('\t') || name || '');
+      }
+    }
+    if (total === 0) {
+      const csvOut = runCmd('tasklist', ['/FO', 'CSV', '/NH'], 4000);
+      for (const line of csvOut.split(/\r?\n/)) {
+        const m = /^"([^"]+)","(\d+)"/.exec(line.trim());
+        if (!m) continue;
+        total += 1;
+        checkCmd(m[2], 0, os.userInfo().username, m[1]);
+      }
+    }
+    return { total_processes: total, suspicious_processes: suspicious };
+  }
+
+  const out = runCmd('ps', ['-eo', 'pid=,ppid=,user=,args=']);
+  for (const line of out.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    total += 1;
+    const m = /^(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(trimmed);
+    if (!m) continue;
+    const [, pid, ppid, user, cmd] = m;
+    checkCmd(pid, ppid, user, cmd);
   }
   return { total_processes: total, suspicious_processes: suspicious };
 }

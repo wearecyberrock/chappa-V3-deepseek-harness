@@ -18,11 +18,20 @@ jobs:
   build-chappa-v3-windows:
     runs-on: windows-latest
     timeout-minutes: 45
+    env:
+      DSH_TELEMETRY_DISABLED: "1"
+      PUPPETEER_SKIP_DOWNLOAD: "1"
+      PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "true"
     steps:
       - name: Checkout Chappa V3 repository with full submodules
         uses: actions/checkout@v4
         with:
           submodules: recursive
+
+      - name: Enable Windows Developer Mode (symlink support for pnpm)
+        shell: pwsh
+        run: |
+          reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" /t REG_DWORD /f /v "AllowDevelopmentWithoutDevLicense" /d "1"
 
       - name: Setup pnpm 11
         uses: pnpm/action-setup@v4
@@ -39,30 +48,40 @@ jobs:
         shell: pwsh
         run: |
           node --test plugins/chappa-core/test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node --test plugins/threat-intel/test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node --test plugins/telemetry-ingest/test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build Full DeepSeek Harness artifacts
         shell: pwsh
         run: |
           pnpm install --frozen-lockfile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm run build:artifacts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build Full God's Eye View (3D Cesium + MCP panel)
         working-directory: plugins/gods-eye-view/app
         shell: pwsh
         run: |
           npm install --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run build:panel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build Full Vigil AI SOC React Console
         working-directory: plugins/vigil/app/clients/web
         shell: pwsh
         run: |
           npm install --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:VITE_DEV_MODE = "true"
           npm run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Stage self-contained Full DeepSeek Harness + Portable Node 24 + All 6 Chappa V3 Plugins
         shell: pwsh
@@ -77,13 +96,24 @@ jobs:
 
           # 2. Deploy production Full DeepSeek Harness CLI + Web Frontend + all @deepseek-ai/* host/client packages
           pnpm deploy --filter @deepseek-ai/dsh --prod --legacy "$res/dsh"
+          if ($LASTEXITCODE -ne 0) { throw "pnpm deploy failed with exit code $LASTEXITCODE" }
 
-          # 3. Stage all 6 Chappa V3 plugins (excluding heavy caches/.git)
+          # 3. Stage all 6 Chappa V3 plugins (excluding heavy caches/.git/build-only web node_modules)
           foreach ($plug in @("chappa-core", "gods-eye-view", "vigil", "threat-intel", "telemetry-ingest", "hackingtool")) {
             $src = "plugins/$plug"
             $dst = "$res/plugins/$plug"
-            robocopy $src $dst /E /XD .git .venv __pycache__ .pytest_cache /XF *.pyc | Out-Null
+            if ($plug -eq "vigil") {
+              robocopy $src $dst /E /XD .git .venv __pycache__ .pytest_cache node_modules /XF *.pyc | Out-Null
+            } else {
+              robocopy $src $dst /E /XD .git .venv __pycache__ .pytest_cache /XF *.pyc | Out-Null
+            }
             if ($LASTEXITCODE -ge 8) { throw "robocopy failed for $plug with exit code $LASTEXITCODE" }
+          }
+
+          # Prune test/lint-only devDependencies from staged God's Eye View (keep vite preview + Cesium + MCP runtime)
+          foreach ($devPkg in @("typescript", "prettier", "happy-dom", "@happy-dom", "puppeteer", "puppeteer-core", "chromium-bidi")) {
+            $p = "$res/plugins/gods-eye-view/app/node_modules/$devPkg"
+            if (Test-Path $p) { Remove-Item -Recurse -Force $p }
           }
 
           # 4. Install the 5 Cordis JS plugins into dsh/node_modules/@chappa/* and register in dsh/package.json
@@ -105,6 +135,18 @@ jobs:
             $pkg.dependencies | Add-Member -Force -NotePropertyName "@chappa/$($entry.name)" -NotePropertyValue "0.1.0"
           }
           $pkg | ConvertTo-Json -Depth 12 | Set-Content -Encoding UTF8 $pkgPath
+
+          # 5. Sanity-check staged runtime entrypoints before packaging
+          foreach ($required in @(
+            "$res/node/node.exe",
+            "$res/dsh/lib/bin.js",
+            "$res/dsh/node_modules/@chappa/core/index.js",
+            "$res/plugins/gods-eye-view/app/dist/index.html",
+            "$res/plugins/vigil/app/clients/web/build/index.html",
+            "$res/plugins/hackingtool/tools_catalog.json"
+          )) {
+            if (-not (Test-Path $required)) { throw "Missing required staged artifact: $required" }
+          }
           $global:LASTEXITCODE = 0
 
       - name: Build Chappa V3 Windows Setup.exe (Electron Builder NSIS)
@@ -112,7 +154,9 @@ jobs:
         shell: pwsh
         run: |
           npm install --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run dist:win
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Compute SHA-256 Checksum
         shell: pwsh
