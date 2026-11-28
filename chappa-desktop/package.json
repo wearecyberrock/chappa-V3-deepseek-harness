@@ -19,6 +19,7 @@
   "build": {
     "appId": "com.cyberrock.agentsar.chappa.v3",
     "productName": "Chappa V3",
+    "compression": "normal",
     "artifactName": "Chappa-V3-Setup-${version}.${ext}",
     "directories": {
       "output": "dist",
