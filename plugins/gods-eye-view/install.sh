@@ -130,6 +130,18 @@ else
   printf '%s\n' "$BLOCK"
 fi
 
+SKILL_SRC="$PLUGIN_DIR/skills/gods-eye-view/SKILL.md"
+SKILL_DST_DIR="$DSH_ROOT/skills/gods-eye-view"
+if [ -f "$SKILL_SRC" ]; then
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "[gods-eye-view] dry-run: would install skill to $SKILL_DST_DIR/SKILL.md"
+  else
+    mkdir -p "$SKILL_DST_DIR"
+    cp "$SKILL_SRC" "$SKILL_DST_DIR/SKILL.md"
+    echo "[gods-eye-view] installed skill -> $SKILL_DST_DIR/SKILL.md"
+  fi
+fi
+
 echo ""
-echo "Done. Restart DeepSeek Harness and ask:"
+echo "Done. Restart DeepSeek Harness and run /gods-eye-view or ask:"
 echo "  \"Show San Diego in God's Eye View with military flights and nearby ships.\""

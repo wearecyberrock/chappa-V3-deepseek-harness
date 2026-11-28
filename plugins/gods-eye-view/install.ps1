@@ -123,6 +123,18 @@ if (Test-Path $profilePatch) {
   Write-Host $block
 }
 
+$skillSrc = Join-Path $root "skills/gods-eye-view/SKILL.md"
+$skillDstDir = Join-Path $dshHome "skills/gods-eye-view"
+if (Test-Path $skillSrc) {
+  if ($DryRun) {
+    Write-Host "[gods-eye-view] dry-run: would install skill to $(Join-Path $skillDstDir 'SKILL.md')"
+  } else {
+    New-Item -ItemType Directory -Path $skillDstDir -Force | Out-Null
+    Copy-Item $skillSrc (Join-Path $skillDstDir "SKILL.md") -Force
+    Write-Host "[gods-eye-view] installed skill -> $(Join-Path $skillDstDir 'SKILL.md')"
+  }
+}
+
 Write-Host ""
-Write-Host "Next: restart DeepSeek Harness and ask:"
+Write-Host "Next: restart DeepSeek Harness and run /gods-eye-view or ask:"
 Write-Host "  Show San Diego in God's Eye View with military flights and nearby ships."

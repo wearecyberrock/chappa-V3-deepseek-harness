@@ -23,10 +23,11 @@ import { createInterface } from 'node:readline';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { apply, buildServerEntry, name, resolvePluginConfig } from './index.js';
+import { apply, buildServerEntry, createSkillProvider, name, resolvePluginConfig } from './index.js';
 import { parseCliArgs, resolveAppDir } from './gods_eye_mcp.mjs';
 
 const PLUGIN_DIR = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(PLUGIN_DIR, '../..');
 
 function getFreePort() {
   return new Promise((resolve, reject) => {
@@ -41,20 +42,27 @@ function getFreePort() {
   });
 }
 
-test('bundle manifest and cordis.patch.yml match DeepSeek Harness bundle contract', () => {
+test('bundle manifest, cordis.patch.yml, and SKILL.md copies match DeepSeek Harness contract', () => {
   const pkg = JSON.parse(readFileSync(path.join(PLUGIN_DIR, 'package.json'), 'utf8'));
   assert.equal(pkg.name, '@chappa/gods-eye-view');
   assert.equal(pkg.type, 'module');
   assert.equal(pkg.dsh?.bundle?.patch, './cordis.patch.yml');
   assert.ok(pkg.engines?.dsh);
+  assert.ok(pkg.files.includes('skills'));
   assert.ok(existsSync(path.join(PLUGIN_DIR, 'icon.svg')));
 
   const patch = readFileSync(path.join(PLUGIN_DIR, 'cordis.patch.yml'), 'utf8');
   assert.match(patch, /id:\s*gods-eye-view/);
   assert.match(patch, /name:\s*['"]@chappa\/gods-eye-view['"]/);
+
+  const pluginSkill = readFileSync(path.join(PLUGIN_DIR, 'skills/gods-eye-view/SKILL.md'), 'utf8');
+  const repoSkill = readFileSync(path.join(REPO_ROOT, '.dsh/skills/gods-eye-view/SKILL.md'), 'utf8');
+  assert.equal(repoSkill, pluginSkill, '.dsh/skills/gods-eye-view/SKILL.md must match plugin SKILL.md');
+  assert.match(pluginSkill, /^---\r?\nname:\s*gods-eye-view\r?\n/);
+  assert.match(pluginSkill, /mcp__gods-eye-view__show_in_gods_eye_view/);
 });
 
-test('Cordis plugin apply() registers managed MCP server and system prompt guidance', () => {
+test('Cordis plugin apply() registers managed MCP server, bundled skill provider, and system prompt guidance', async () => {
   assert.equal(name, 'gods-eye-view');
 
   const cfg = resolvePluginConfig({ toolLoading: 'eager', port: 4299, autoStart: false, apiBase: 'http://127.0.0.1:4299' });
@@ -77,6 +85,7 @@ test('Cordis plugin apply() registers managed MCP server and system prompt guida
   assert.equal(entry.env.GODSEYE_API_BASE, 'http://127.0.0.1:4299');
 
   const registeredServers = new Map();
+  const registeredSkillProviders = [];
   const promptSections = [];
   const effects = [];
 
@@ -85,6 +94,16 @@ test('Cordis plugin apply() registers managed MCP server and system prompt guida
       register(serverName, serverEntry) {
         registeredServers.set(serverName, serverEntry);
         return () => registeredServers.delete(serverName);
+      },
+    },
+    skills: {
+      registerProvider(factory) {
+        const provider = factory();
+        registeredSkillProviders.push(provider);
+        return () => {
+          const idx = registeredSkillProviders.indexOf(provider);
+          if (idx >= 0) registeredSkillProviders.splice(idx, 1);
+        };
       },
     },
     systemPrompt: {
@@ -110,15 +129,33 @@ test('Cordis plugin apply() registers managed MCP server and system prompt guida
   apply(mockCtx, { toolLoading: 'on-demand', port: 4173 });
   assert.ok(registeredServers.has('gods-eye-view'));
   assert.equal(registeredServers.get('gods-eye-view').toolLoading, 'on-demand');
+  assert.equal(registeredSkillProviders.length, 1);
+
+  const skillCandidates = await registeredSkillProviders[0].list();
+  assert.equal(skillCandidates.length, 1);
+  assert.equal(skillCandidates[0].name, 'gods-eye-view');
+  assert.equal(skillCandidates[0].source, 'bundled');
+  assert.equal(skillCandidates[0].rank, 600);
+  assert.deepEqual(skillCandidates[0].invocation, { modelInvocable: true, userInvocable: true });
+
+  const skillDef = await registeredSkillProviders[0].get();
+  assert.equal(skillDef.name, 'gods-eye-view');
+  assert.match(skillDef.content, /mcp__gods-eye-view__situation_brief/);
+
+  // Standalone helper also works directly
+  const directProvider = createSkillProvider();
+  assert.equal((await directProvider.list())[0].name, 'gods-eye-view');
+
   assert.equal(promptSections.length, 1);
   assert.equal(promptSections[0].name, 'gods-eye-view');
   assert.equal(promptSections[0].order, 50);
   assert.match(promptSections[0].text, /mcp__gods-eye-view__show_in_gods_eye_view/);
-  assert.equal(effects.length, 2);
+  assert.equal(effects.length, 3);
 
   // Verify disposers clean up registrations
   for (const eff of effects) eff.fn()();
   assert.equal(registeredServers.size, 0);
+  assert.equal(registeredSkillProviders.length, 0);
   assert.equal(promptSections.length, 0);
 });
 

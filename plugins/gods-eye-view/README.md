@@ -37,7 +37,15 @@ First build the `app` submodule (`./plugins/gods-eye-view/install.sh --profile d
 dsh plugin --profile desktop add ./plugins/gods-eye-view
 ```
 
-`index.js` resolves `gods_eye_mcp.mjs` relative to the bundle directory automatically (no path rewriting needed) and registers the server on `ctx.mcpManager` plus model guidance on `ctx.systemPrompt`.
+`index.js` resolves `gods_eye_mcp.mjs` relative to the bundle directory automatically (no path rewriting needed) and registers the server on `ctx.mcpManager`, the packaged **`gods-eye-view` skill** (`skills/gods-eye-view/SKILL.md`) on `ctx.skills`, and concise model guidance on `ctx.systemPrompt`.
+
+### Built-In DeepSeek Skill (`/gods-eye-view`)
+
+The skill teaches DeepSeek Harness how to load and route all 30 God's Eye View tools and open interactive 3D Cesium globe links. It is available automatically through three discovery paths:
+
+1. **Repo-level auto-discovery:** `.dsh/skills/gods-eye-view/SKILL.md` (loaded automatically by `dsh-skill-filesystem` whenever DeepSeek Harness runs in this repo).
+2. **Plugin-bundled provider:** `plugins/gods-eye-view/skills/gods-eye-view/SKILL.md` registered on `ctx.skills` when installed via `dsh plugin add ./plugins/gods-eye-view`.
+3. **User-global install:** `install.sh` and `install.ps1` also copy `SKILL.md` into `$DSH_HOME/skills/gods-eye-view/SKILL.md` so `/gods-eye-view` works in every workspace.
 
 ## Configuration (`cordis.patch.yml`)
 
