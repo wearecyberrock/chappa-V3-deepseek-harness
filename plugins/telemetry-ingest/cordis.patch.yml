@@ -1,0 +1,15 @@
+# @chappa/telemetry-ingest DeepSeek Harness bundle patch.
+#
+# Install with:
+#   dsh plugin --profile desktop add ./plugins/telemetry-ingest
+#   dsh plugin --profile web add ./plugins/telemetry-ingest
+#
+# Or run ./install.sh (Linux/macOS/WSL) / .\install.ps1 (Windows) to register directly.
+- insert:
+    - id: telemetry-ingest
+      name: '@chappa/telemetry-ingest'
+      config:
+        toolLoading: on-demand
+        vigilUrl: ''
+        bridgeUrl: http://127.0.0.1:6988
+        startupTimeoutMs: 30000

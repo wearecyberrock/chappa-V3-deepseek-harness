@@ -1,0 +1,43 @@
+{
+  "name": "@chappa/telemetry-ingest",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Live Defensive Telemetry Ingestion plugin for DeepSeek Harness & Vigil AI SOC: parses Suricata EVE, Wazuh, Zeek, Linux auth/syslog, and Nginx/Apache logs; collects live host telemetry & sockets; ships a standalone HTTP/UDP webhook bridge; and pushes MITRE-tagged findings directly into Vigil.",
+  "type": "module",
+  "main": "./index.js",
+  "icon": "./icon.svg",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "files": [
+    "index.js",
+    "telemetry_mcp.mjs",
+    "parsers.mjs",
+    "host_collector.mjs",
+    "webhook_bridge.mjs",
+    "cordis.patch.yml",
+    "icon.svg",
+    "skills",
+    "install.sh",
+    "install.ps1",
+    "README.md"
+  ],
+  "engines": {
+    "dsh": ">=0.2.0 <0.3.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*"
+  },
+  "scripts": {
+    "test": "node --test ./test.mjs",
+    "bridge": "node ./webhook_bridge.mjs"
+  }
+}

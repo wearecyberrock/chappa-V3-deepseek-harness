@@ -1,0 +1,39 @@
+{
+  "name": "@chappa/threat-intel",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Defensive Threat Intelligence plugin for DeepSeek Harness: 12 live MCP tools for IP/domain/hash/ASN enrichment, CISA KEV, FIRST EPSS, NVD CVE, OSV.dev dependency auditing, RDAP, DNS/SPF/DMARC posture, live C2/DROP/Tor blocklists, and optional VirusTotal/AbuseIPDB/GreyNoise/OTX.",
+  "type": "module",
+  "main": "./index.js",
+  "icon": "./icon.svg",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "files": [
+    "index.js",
+    "threat_intel_mcp.mjs",
+    "cordis.patch.yml",
+    "icon.svg",
+    "skills",
+    "install.sh",
+    "install.ps1",
+    "README.md"
+  ],
+  "engines": {
+    "dsh": ">=0.2.0 <0.3.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*"
+  },
+  "scripts": {
+    "test": "node --test ./test.mjs"
+  }
+}

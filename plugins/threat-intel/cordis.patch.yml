@@ -1,0 +1,15 @@
+# @chappa/threat-intel DeepSeek Harness bundle patch.
+#
+# Install with:
+#   dsh plugin --profile desktop add ./plugins/threat-intel
+#   dsh plugin --profile web add ./plugins/threat-intel
+#
+# Or run ./install.sh (Linux/macOS/WSL) / .\install.ps1 (Windows) to register directly.
+- insert:
+    - id: threat-intel
+      name: '@chappa/threat-intel'
+      config:
+        toolLoading: on-demand
+        cacheTtlMs: 900000
+        timeoutMs: 10000
+        startupTimeoutMs: 30000
