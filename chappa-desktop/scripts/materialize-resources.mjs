@@ -22,6 +22,7 @@ import {
   lstatSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   statSync,
@@ -180,13 +181,98 @@ export function verifyNoSymlinks(rootDir) {
   return { files, dirs, symlinks };
 }
 
+/**
+ * Walk the transitive workspace closure (`dependencies` + `optionalDependencies` + `peerDependencies`)
+ * starting from `rootPkgName` in `repoRoot`, and materialize any workspace package missing from
+ * `<targetDir>/node_modules/<pkgName>` (excluding non-Windows native platform packages).
+ * @param {string} repoRoot
+ * @param {string} targetDir
+ * @param {string} rootPkgName
+ */
+export function completeWorkspaceClosure(repoRoot, targetDir, rootPkgName) {
+  const root = path.resolve(repoRoot);
+  const workspaceMap = new Map();
+
+  function scan(base, depth) {
+    if (!existsSync(base)) return;
+    if (depth === 0) {
+      const pf = path.join(base, 'package.json');
+      if (!existsSync(pf)) return;
+      try {
+        const pkg = JSON.parse(readFileSync(pf, 'utf8'));
+        if (pkg.name) workspaceMap.set(pkg.name, { dir: base, pkg });
+      } catch {
+        // Ignore malformed non-package manifest.
+      }
+      return;
+    }
+    for (const entry of readdirSync(base, { withFileTypes: true })) {
+      if (entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules') {
+        scan(path.join(base, entry.name), depth - 1);
+      }
+    }
+  }
+
+  scan(path.join(root, 'vendor'), 1);
+  scan(path.join(root, 'packages'), 2);
+  scan(path.join(root, 'apps'), 1);
+  scan(path.join(root, 'native', 'system'), 0);
+  scan(path.join(root, 'native', 'system', 'packages'), 1);
+
+  const visited = new Set();
+  const queue = [rootPkgName];
+  while (queue.length > 0) {
+    const name = queue.shift();
+    if (visited.has(name)) continue;
+    const entry = workspaceMap.get(name);
+    if (!entry) continue;
+    visited.add(name);
+    const deps = {
+      ...(entry.pkg.dependencies || {}),
+      ...(entry.pkg.optionalDependencies || {}),
+      ...(entry.pkg.peerDependencies || {}),
+    };
+    for (const dep of Object.keys(deps)) {
+      if (workspaceMap.has(dep) && !visited.has(dep)) queue.push(dep);
+    }
+  }
+
+  let added = 0;
+  const nmRoot = path.join(path.resolve(targetDir), 'node_modules');
+  for (const name of visited) {
+    if (name === rootPkgName) continue;
+    if (NON_WIN_PKG_RE.test(name)) continue;
+    const entry = workspaceMap.get(name);
+    if (!entry) continue;
+    // Skip packages scoped exclusively to macOS or Linux.
+    if (Array.isArray(entry.pkg.os) && !entry.pkg.os.includes('win32')) continue;
+    const dest = path.join(nmRoot, ...name.split('/'));
+    if (existsSync(path.join(dest, 'package.json'))) continue;
+    materializeTree(entry.dir, dest, { stripExternalNodeModules: true });
+    // Remove nested node_modules or test folders copied from source workspace root if present.
+    rmSync(path.join(dest, 'node_modules'), { recursive: true, force: true });
+    rmSync(path.join(dest, 'tests'), { recursive: true, force: true });
+    added += 1;
+  }
+
+  return { closureSize: visited.size, added };
+}
+
 function main() {
-  const [cmd, arg1, arg2, ...rest] = process.argv.slice(2);
+  const [cmd, arg1, arg2, arg3, ...rest] = process.argv.slice(2);
   if (cmd === 'copy' && arg1 && arg2) {
-    const stripExternalNodeModules = !rest.includes('--keep-ext-nm');
+    const extra = [arg3, ...rest].filter(Boolean);
+    const stripExternalNodeModules = !extra.includes('--keep-ext-nm');
     const stats = materializeTree(arg1, arg2, { stripExternalNodeModules });
     console.log(
       `[materialize] copied ${arg1} -> ${arg2} (files=${stats.files}, dirs=${stats.dirs}, deref=${stats.dereferenced}, skippedDangling=${stats.skippedDangling}, skippedMeta=${stats.skippedMeta})`,
+    );
+    return;
+  }
+  if (cmd === 'complete-workspace' && arg1 && arg2 && arg3) {
+    const res = completeWorkspaceClosure(arg1, arg2, arg3);
+    console.log(
+      `[materialize] completed workspace closure for ${arg3}: closure=${res.closureSize}, materializedMissing=${res.added}`,
     );
     return;
   }
@@ -199,7 +285,7 @@ function main() {
     }
     return;
   }
-  console.error('Usage: materialize-resources.mjs <copy src dst | verify dir>');
+  console.error('Usage: materialize-resources.mjs <copy src dst | complete-workspace repoRoot dst pkgName | verify dir>');
   process.exit(2);
 }
 

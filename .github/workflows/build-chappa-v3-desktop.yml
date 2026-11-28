@@ -97,25 +97,15 @@ jobs:
           Copy-Item -Force $nodeExe "$res/node/node.exe"
 
           # 2. Deploy hoisted Windows x64 production Full DeepSeek Harness, then materialize 100% symlink-free tree
-          pnpm --filter @deepseek-ai/dsh deploy --legacy --prod --config.allow-unused-patches=true --config.node-linker=hoisted --config.auto-install-peers=false --config.link-workspace-packages=true --config.hoist-workspace-packages=false "$dshRaw"
+          pnpm --filter @deepseek-ai/dsh deploy --legacy --prod --config.allow-unused-patches=true --config.node-linker=hoisted --config.auto-install-peers=true --config.link-workspace-packages=true --config.hoist-workspace-packages=false "$dshRaw"
           if ($LASTEXITCODE -ne 0) { throw "pnpm deploy failed with exit code $LASTEXITCODE" }
           node chappa-desktop/scripts/materialize-resources.mjs copy "$dshRaw" "$res/dsh"
           if ($LASTEXITCODE -ne 0) { throw "materialize-resources failed for dsh" }
           Remove-Item -Recurse -Force $dshRaw
 
-          # 2b. Ensure all vendored workspace packages (e.g. link:vendor/cosmokit & link:vendor/schemastery overrides) are materialized
-          foreach ($vdir in Get-ChildItem -Path "vendor" -Directory) {
-            $vpkgFile = Join-Path $vdir.FullName "package.json"
-            if (-not (Test-Path $vpkgFile)) { continue }
-            $vname = (Get-Content $vpkgFile -Raw | ConvertFrom-Json).name
-            if (-not $vname) { continue }
-            $vdest = Join-Path "$res/dsh/node_modules" $vname
-            if (-not (Test-Path (Join-Path $vdest "package.json"))) {
-              Write-Host "Materializing vendor package $vname from $($vdir.FullName)"
-              robocopy $vdir.FullName $vdest /E /XD node_modules .git /XF *.map *.d.ts *.tsbuildinfo | Out-Null
-              if ($LASTEXITCODE -ge 8) { throw "robocopy failed for vendor $vname ($LASTEXITCODE)" }
-            }
-          }
+          # 2b. Complete the full transitive production + peer workspace closure (covers vendor/cosmokit, dsh-error, etc.)
+          node chappa-desktop/scripts/materialize-resources.mjs complete-workspace . "$res/dsh" "@deepseek-ai/dsh"
+          if ($LASTEXITCODE -ne 0) { throw "complete-workspace failed for @deepseek-ai/dsh" }
 
           # 3. Stage all 6 Chappa V3 plugins (symlink-free, excluding heavy caches/.git/build-only web node_modules)
           foreach ($plug in @("chappa-core", "gods-eye-view", "vigil", "threat-intel", "telemetry-ingest", "hackingtool")) {
@@ -168,6 +158,8 @@ jobs:
             "$res/dsh/lib/bin.js",
             "$res/dsh/node_modules/@deepseek-ai/cosmokit/package.json",
             "$res/dsh/node_modules/@deepseek-ai/schemastery/package.json",
+            "$res/dsh/node_modules/@deepseek-ai/dsh-error/package.json",
+            "$res/dsh/node_modules/@deepseek-ai/dsh-web-app/package.json",
             "$res/dsh/node_modules/@chappa/core/index.js",
             "$res/plugins/gods-eye-view/app/dist/index.html",
             "$res/plugins/vigil/app/clients/web/build/index.html",
