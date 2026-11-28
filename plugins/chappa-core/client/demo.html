@@ -1,20 +1,39 @@
 <!doctype html>
-<html lang="en" data-chappa-theme="crimson">
+<html lang="en" data-chappa-theme="off">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Chappa V3 — Holographic Command Core &amp; DeepSeek Harness</title>
+  <title>Chappa V3 — Raw DeepSeek Harness · Assimilis Core · Antigravity</title>
   <link rel="stylesheet" href="/chappa-core/assets/theme.css">
   <link rel="stylesheet" href="/chappa-core/assets/chappa-core.css">
   <link rel="stylesheet" href="/chappa-core/assets/chappa-holo.css">
   <style>
+    :root {
+      --dsw-alias-bg-base: #15171c;
+      --dsw-alias-bg-layer-1: #1b1e25;
+      --dsw-alias-bg-layer-2: #222630;
+      --dsw-alias-card-fill: #1f232c;
+      --dsw-alias-border-l1: rgba(255, 255, 255, 0.08);
+      --dsw-alias-border-l2: rgba(255, 255, 255, 0.12);
+      --dsw-alias-border-l3: rgba(255, 255, 255, 0.18);
+      --dsw-alias-label-primary: #eceff4;
+      --dsw-alias-label-secondary: #9aa3b5;
+      --dsw-alias-brand-primary: #4d6bfe;
+      --dsw-alias-brand-text: #8ab4ff;
+      --dsw-alias-interactive-bg-hover: rgba(77, 107, 254, 0.12);
+      --dsw-alias-interactive-bg-active: rgba(77, 107, 254, 0.22);
+      --dsw-alias-button-primary-fill: #4d6bfe;
+      --dsw-alias-label-on-color: #ffffff;
+      --dsw-alias-markdown-code-block: #111319;
+      --shiki-token-keyword: #93c5fd;
+    }
     * { box-sizing: border-box; }
-    html, body { height: 100%; margin: 0; font: 400 14px/1.55 system-ui, -apple-system, Segoe UI, sans-serif; }
+    html, body { height: 100%; margin: 0; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: 400 14px/1.55 system-ui, -apple-system, Segoe UI, sans-serif; }
     body { display: grid; grid-template-columns: 268px 1fr; overflow: hidden; }
     aside.dsh-nav {
       background: var(--dsw-alias-bg-layer-1);
       border-right: 1px solid var(--dsw-alias-border-l2);
-      padding: 58px 14px 18px;
+      padding: 52px 14px 18px;
       display: flex;
       flex-direction: column;
       gap: 10px;
@@ -172,6 +191,7 @@
       });
     })();
   </script>
+  <script src="/chappa-core/assets/chappa-particle-core.js"></script>
   <script src="/chappa-core/assets/chappa-globe.js"></script>
   <script src="/chappa-core/assets/chappa-terminal.js"></script>
   <script src="/chappa-core/assets/chappa-holo.js"></script>

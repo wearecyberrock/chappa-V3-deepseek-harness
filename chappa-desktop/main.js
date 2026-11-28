@@ -214,20 +214,23 @@ function syncChappaSkills(pluginsDir) {
   }
 }
 
-function writeChappaOverlayYaml() {
+function writeChappaOverlayYaml(paths) {
   const overlayPath = path.join(chappaHome(), "chappa-v3-overlay.yml");
-  const yaml = `# Auto-managed by Chappa V3 Desktop — mounts all Chappa V3 capabilities into Full DeepSeek Harness.
+  const godsDir = JSON.stringify(path.join(paths.pluginsDir, "gods-eye-view", "app"));
+  const vigilDir = JSON.stringify(path.join(paths.pluginsDir, "vigil", "app"));
+  const yaml = `# Auto-managed by Chappa V3 Desktop — keeps raw base DeepSeek UI + DeepSeek Login + Antigravity Shared Models + all Chappa V3 capabilities.
 - insert:
     - id: chappa-core
       name: '@chappa/core'
       config:
         basePath: /chappa-core
-        theme: crimson
+        theme: 'off'
     - id: gods-eye-view
       name: '@chappa/gods-eye-view'
       config:
         toolLoading: on-demand
         autoStart: true
+        appDir: ${godsDir}
         host: 127.0.0.1
         port: 14173
         startupTimeoutMs: 60000
@@ -237,6 +240,7 @@ function writeChappaOverlayYaml() {
         toolLoading: on-demand
         autoStart: true
         autoStartWeb: true
+        appDir: ${vigilDir}
         host: 127.0.0.1
         port: 16987
         startupTimeoutMs: 90000
@@ -296,21 +300,22 @@ function buildHostEnv(paths) {
 
 function startFullDeepSeekHarness(paths, port) {
   return new Promise((resolve, reject) => {
-    const overlayPath = writeChappaOverlayYaml();
-    const logStream = fs.createWriteStream(path.join(logsDir(), "desktop-host.log"), {
-      flags: "a",
-    });
+    const overlayPath = writeChappaOverlayYaml(paths);
+    const logPath = path.join(logsDir(), "desktop-host.log");
+    const logStream = fs.createWriteStream(logPath, { flags: "a" });
     const env = buildHostEnv(paths);
+    // CRITICAL: launcher flags (--patch <overlay>) MUST come BEFORE inner web-app flags
+    // (--no-open --host --port), per apps/cli/src/args.ts.
     const args = [
       paths.dshBin,
       "web",
+      "--patch",
+      overlayPath,
       "--no-open",
       "--host",
       "127.0.0.1",
       "--port",
       String(port),
-      "--patch",
-      overlayPath,
     ];
 
     logStream.write(
@@ -327,6 +332,8 @@ function startFullDeepSeekHarness(paths, port) {
 
     let settled = false;
     let detectedUrl = "";
+    let recentOutput = "";
+    const ansiRe = /\x1b\[[0-9;]*m/g;
     const urlRe = /(https?:\/\/127\.0\.0\.1:\d+\/[^\s"'<>]*)/i;
 
     const finish = (url) => {
@@ -348,9 +355,11 @@ function startFullDeepSeekHarness(paths, port) {
     const handleChunk = (buf) => {
       const txt = buf.toString("utf8");
       logStream.write(txt);
-      const m = urlRe.exec(txt);
+      const clean = txt.replace(ansiRe, "");
+      recentOutput = (recentOutput + clean).slice(-2400);
+      const m = urlRe.exec(clean);
       if (m && m[1]) {
-        detectedUrl = m[1];
+        detectedUrl = m[1].replace(/[.,;)]+$/, "");
         finish(detectedUrl);
       }
     };
@@ -360,7 +369,14 @@ function startFullDeepSeekHarness(paths, port) {
 
     child.once("error", (err) => fail(err));
     child.once("exit", (code) => {
-      if (!settled) fail(new Error(`DeepSeek Harness exited early with code ${code}`));
+      if (!settled) {
+        const tail = recentOutput.trim().split(/\r?\n/).slice(-8).join("\n");
+        fail(
+          new Error(
+            `DeepSeek Harness exited early with code ${code}${tail ? `\n\n${tail}` : ""}`
+          )
+        );
+      }
     });
 
     const fallbackBase = `http://127.0.0.1:${port}/`;
@@ -372,8 +388,8 @@ function startFullDeepSeekHarness(paths, port) {
     }, 600);
 
     const timer = setTimeout(() => {
-      fail(new Error("Timed out waiting for DeepSeek Harness web server"));
-    }, 45000);
+      fail(new Error(`Timed out waiting for DeepSeek Harness web server (log: ${logPath})`));
+    }, 55000);
   });
 }
 
@@ -432,13 +448,15 @@ function buildMenu() {
     {
       label: "Modes",
       submenu: [
-        { label: "Native DeepSeek Harness", accelerator: "Alt+1", click: () => runInPage("window.ChappaCore && window.ChappaCore.openView('chat')") },
-        { label: "3D Command Core", accelerator: "Alt+C", click: () => runInPage("window.ChappaCore && window.ChappaCore.openView('core')") },
+        { label: "Raw Native DeepSeek Harness", accelerator: "Alt+1", click: () => runInPage("window.ChappaCore && window.ChappaCore.openView('chat')") },
+        { label: "Assimilis 3D Particle Core", accelerator: "Alt+C", click: () => runInPage("window.ChappaCore && window.ChappaCore.openView('core')") },
         { label: "Full God's Eye View (Cesium 3D)", accelerator: "Alt+G", click: () => runInPage("window.ChappaCore && window.ChappaCore.openView('godseye')") },
         { label: "Full Vigil AI SOC", accelerator: "Alt+S", click: () => runInPage("window.ChappaCore && window.ChappaCore.openView('vigil')") },
         { label: "Interactive Streaming Terminal", accelerator: "Alt+T", click: () => runInPage("window.ChappaCore && window.ChappaCore.openView('terminal')") },
         { type: "separator" },
-        { label: "Ops Drawer (315 Tools & Supervisor)", accelerator: "Alt+X", click: () => runInPage("window.ChappaCore && window.ChappaCore.openOps(true)") },
+        { label: "Antigravity Shared Models", click: () => runInPage("window.ChappaCore && window.ChappaCore.openOps(true, 'antigravity')") },
+        { label: "315 HackingTools Vault", click: () => runInPage("window.ChappaCore && window.ChappaCore.openOps(true, 'tools')") },
+        { label: "Ops & Runtime Supervisor", accelerator: "Alt+X", click: () => runInPage("window.ChappaCore && window.ChappaCore.openOps(true, 'runtime')") },
         { label: "Voice & HUD Studio", accelerator: "Alt+V", click: () => runInPage("window.ChappaCore && window.ChappaCore.openStudio(true)") },
       ],
     },
@@ -469,9 +487,9 @@ function createWindow() {
     height: 940,
     minWidth: 1080,
     minHeight: 720,
-    title: "Chappa V3 — Full DeepSeek Harness · God's Eye · Vigil SOC",
+    title: "Chappa V3 — Raw DeepSeek Harness · Antigravity · Assimilis Core · God's Eye · Vigil SOC",
     icon: fs.existsSync(iconFile) ? iconFile : undefined,
-    backgroundColor: "#060208",
+    backgroundColor: "#0c0e14",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -490,12 +508,12 @@ function createWindow() {
 
   mainWindow.loadURL(
     "data:text/html;charset=utf-8," +
-      encodeURIComponent(`<!doctype html><html><body style="margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 45%,#220714 0%,#060208 72%);color:#f5eef8;font-family:Segoe UI,system-ui,sans-serif;">
-        <div style="font-size:11px;letter-spacing:0.24em;color:#ff6b7d;font-weight:700;margin-bottom:10px;">AGENTSAR // CYBERROCK</div>
+      encodeURIComponent(`<!doctype html><html><body style="margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 45%,#15122b 0%,#090a10 72%);color:#f3f5fa;font-family:Segoe UI,system-ui,sans-serif;">
+        <div style="font-size:11px;letter-spacing:0.24em;color:#a78bfa;font-weight:700;margin-bottom:10px;">AGENTSAR // CYBERROCK</div>
         <div style="font-size:28px;font-weight:800;letter-spacing:0.12em;">CHAPPA V3</div>
-        <div style="font-size:13px;color:#b8a5b4;margin-top:8px;">Booting Full DeepSeek Harness + God's Eye View + Vigil AI SOC + Streaming Terminal...</div>
-        <div style="margin-top:22px;width:220px;height:4px;background:rgba(255,35,64,0.18);border-radius:99px;overflow:hidden;">
-          <div style="width:60%;height:100%;background:linear-gradient(90deg,#ff2340,#c77dff);border-radius:99px;"></div>
+        <div style="font-size:13px;color:#9aa3b5;margin-top:8px;">Booting Raw DeepSeek Harness + DeepSeek Login + Antigravity Shared Models + Assimilis Core...</div>
+        <div style="margin-top:22px;width:220px;height:4px;background:rgba(139,92,246,0.2);border-radius:99px;overflow:hidden;">
+          <div style="width:65%;height:100%;background:linear-gradient(90deg,#4d6bfe,#8b5cf6,#38bdf8);border-radius:99px;"></div>
         </div>
       </body></html>`)
   );
@@ -522,14 +540,21 @@ app.whenReady().then(async () => {
     if (fs.existsSync(paths.dshBin)) {
       activeAppUrl = await startFullDeepSeekHarness(paths, port);
     } else {
-      activeAppUrl = await startFallbackChappaCore(paths, port);
+      throw new Error(`Bundled DeepSeek Harness binary not found at ${paths.dshBin}`);
     }
     if (mainWindow && !mainWindow.isDestroyed()) {
       await mainWindow.loadURL(activeAppUrl);
     }
     setTimeout(() => checkForUpdates(false), 5000);
   } catch (err) {
-    // Graceful fallback to Chappa Core standalone if full dsh boot failed
+    // Surface exact DeepSeek boot error instead of silently pretending fallback is DeepSeek.
+    const logPath = path.join(logsDir(), "desktop-host.log");
+    dialog.showMessageBox(mainWindow || undefined, {
+      type: "warning",
+      title: "DeepSeek Harness Boot Warning",
+      message: "DeepSeek Harness host failed to start — opening Chappa Core diagnostic mode.",
+      detail: `${err.message}\n\nFull log: ${logPath}`,
+    });
     try {
       const fbPort = await findFreePort(port + 1);
       activeAppUrl = await startFallbackChappaCore(paths, fbPort);
@@ -539,7 +564,7 @@ app.whenReady().then(async () => {
     } catch (fbErr) {
       dialog.showErrorBox(
         "Chappa V3 Startup Error",
-        `Primary host failed: ${err.message}\nFallback failed: ${fbErr.message}\n\nCheck logs in ${logsDir()}`
+        `Primary DeepSeek host failed: ${err.message}\nFallback failed: ${fbErr.message}\n\nCheck logs in ${logsDir()}`
       );
     }
   }

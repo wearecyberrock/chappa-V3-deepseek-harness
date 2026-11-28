@@ -746,7 +746,7 @@
   const DEFAULTS = {
     voiceId: 'ultron', speed: 1, autoSpeak: true, autoHolo: true, holoSound: true,
     handsFree: false, autoSubmit: true, sttEngine: 'auto',
-    theme: 'crimson', maskEnabled: true, maskIntensity: 0.85, language: 'en',
+    theme: 'off', corePalette: 'assimilis', maskEnabled: false, maskIntensity: 0.85, language: 'en',
     vigilUrl: 'http://127.0.0.1:16987', godsEyeUrl: 'http://127.0.0.1:14173',
   };
 
@@ -764,6 +764,7 @@
     settings: Object.assign({}, DEFAULTS, (window.__CHAPPA_CORE__ && window.__CHAPPA_CORE__.settings) || {}, readLocal()),
     status: null,
     voices: [],
+    antigravity: { ready: false, mode: 'unconfigured', agyDetected: false, models: [] },
     services: {
       vigil: { live: false, booting: false, installed: false, url: DEFAULTS.vigilUrl },
       godseye: { live: false, booting: false, installed: false, url: DEFAULTS.godsEyeUrl },
@@ -773,7 +774,7 @@
     godsEye: { pins: DEFAULT_PINS.slice(), arcs: DEFAULT_ARCS.slice(), focus: { lat: 34, lon: -42, alt: 1200000, label: 'GLOBAL WATCH' } },
     activeView: 'chat',
     globeMode: 'cesium',
-    opsTab: 'runtime',
+    opsTab: 'antigravity',
     canWrite: true,
     hudSeq: -1,
   };
@@ -799,15 +800,42 @@
   }
 
   function applyTheme() {
-    const theme = S.settings.theme || 'crimson';
+    const theme = S.settings.theme || 'off';
+    const corePal = S.settings.corePalette || (theme !== 'off' ? (theme === 'violet' ? 'assimilis' : theme) : 'assimilis');
     document.documentElement.setAttribute('data-chappa-theme', theme);
-    for (const m of masks) { m.refreshTheme(); m.setIntensity(S.settings.maskIntensity); }
+    if (ui.stage) ui.stage.setAttribute('data-core-pal', corePal);
+    for (const m of masks) {
+      if (typeof m.refreshTheme === 'function') m.refreshTheme();
+      if (typeof m.setIntensity === 'function') m.setIntensity(S.settings.maskIntensity);
+      if (typeof m.setPalette === 'function') m.setPalette(corePal);
+    }
     if (wsGlobe) wsGlobe.refreshTheme();
     if (window.ChappaHolo && window.ChappaHolo.refreshTheme) window.ChappaHolo.refreshTheme();
     if (ui.dock) ui.dock.hidden = !S.settings.maskEnabled || S.activeView !== 'chat';
     document.querySelectorAll('#chappa-core-root .cc-mini-dot').forEach((d) => {
-      d.setAttribute('aria-pressed', String(d.dataset.theme === theme));
+      if (d.dataset.corePal) d.setAttribute('aria-pressed', String(d.dataset.corePal === corePal));
+      else d.setAttribute('aria-pressed', String(d.dataset.theme === theme));
     });
+  }
+
+  function updateAntigravityBadge() {
+    if (!ui.agyBtn) return;
+    const ready = Boolean(S.antigravity && S.antigravity.ready);
+    ui.agyBtn.classList.toggle('cc-agy-ready', ready);
+    ui.agyBtn.innerHTML = `<span class="cc-agy-dot ${ready ? 'live' : ''}"></span>Antigravity`;
+    ui.agyBtn.title = ready
+      ? `Antigravity Shared Models Active (${S.antigravity.mode}) — Pick Antigravity in DeepSeek's model selector`
+      : 'Connect Antigravity Model Sharing (runs alongside DeepSeek Login)';
+  }
+
+  async function refreshAntigravity() {
+    try {
+      const r = await api('/api/antigravity/status');
+      if (r.ok) {
+        S.antigravity = await r.json();
+        updateAntigravityBadge();
+      }
+    } catch { /* offline */ }
   }
 
   async function refreshStatus() {
@@ -816,12 +844,17 @@
       if (r.ok) {
         S.status = await r.json();
         S.voices = S.status.voices || [];
+        if (S.status.antigravity) {
+          S.antigravity = S.status.antigravity;
+          updateAntigravityBadge();
+        }
         S.settings = Object.assign({}, DEFAULTS, S.status.settings || {}, readLocal());
         applyTheme();
         renderStudio();
       }
     } catch { /* server offline: local HUD + browser voice stay active */ }
     refreshServices();
+    refreshAntigravity();
     syncGodsEyeFromServer();
   }
 
@@ -1865,14 +1898,31 @@
 
     if (next === 'core') {
       if (!stageMask && ui.stageMaskCanvas) {
-        stageMask = createMask(ui.stageMaskCanvas, { intensity: S.settings.maskIntensity, stageMode: true });
+        if (window.ChappaParticleCore && typeof window.ChappaParticleCore.mount === 'function') {
+          const pal = S.settings.corePalette || 'assimilis';
+          const pc = window.ChappaParticleCore.mount(ui.stageMaskCanvas, { palette: pal });
+          let curSt = 'idle';
+          stageMask = {
+            setState(st) { curSt = String(st || 'idle'); pc.setState(curSt); },
+            getState: () => curSt,
+            setLevel(lvl) { pc.setAudioLevel(lvl); },
+            setIntensity() {},
+            setPaused() {},
+            setPalette(p) { pc.setPalette(p); },
+            refreshTheme() { pc.setPalette(S.settings.corePalette || 'assimilis'); },
+            loadObj(txt) { return pc.loadObj(txt); },
+            destroy() { pc.dispose(); },
+          };
+          // Auto-load custom ~/.chappa/modules/*.obj mask into the 22k GPU particle engine if present
+          api('/api/mask/obj').then((r) => (r.ok ? r.text() : '')).then((obj) => {
+            if (obj && obj.includes('\nv ')) pc.loadObj(obj);
+          }).catch(() => {});
+        } else {
+          stageMask = createMask(ui.stageMaskCanvas, { intensity: S.settings.maskIntensity, stageMode: true });
+        }
         masks.push(stageMask);
       }
-      if (!stageRain && ui.stageMatrixCanvas) {
-        stageRain = createMatrixRain(ui.stageMatrixCanvas);
-      }
-      if (stageMask) stageMask.setPaused(false);
-      if (stageRain) stageRain.setPaused(false);
+      if (stageMask && typeof stageMask.setPaused === 'function') stageMask.setPaused(false);
     }
 
     if (next === 'godseye') {
@@ -1937,44 +1987,45 @@
   function buildHud() {
     const root = document.createElement('div');
     root.id = 'chappa-core-root';
-    const themes = [
-      ['crimson', '#ff2340', 'Chappa Crimson'],
-      ['cyan', '#00e5ff', 'Cyber Cyan'],
-      ['violet', '#c77dff', 'Assimilis Violet'],
-      ['matrix', '#22ff7a', 'Matrix Green'],
-      ['graphite', '#4c8dff', 'Quiet Graphite'],
+    const corePalettes = [
+      ['assimilis', '#8b5cf6', 'Assimilis Violet (WebGL2 Particles)'],
+      ['cyan', '#00e5ff', 'Hologram Cyan'],
+      ['crimson', '#ff2340', 'Crimson Ops'],
+      ['matrix', '#22ff7a', 'Emerald Matrix'],
+      ['graphite', '#4c8dff', 'Quiet Graphite (Zero Glow)'],
     ];
     root.innerHTML = `
-      <!-- Collapsible Top Panel Mode Switcher (DeepSeek native stays 100% intact) -->
-      <nav class="cc-nav-strip" aria-label="Chappa V3 Command Core">
+      <!-- Clean Top Tab Strip: 100% Raw Base DeepSeek UI + Chappa Tabs + Antigravity Model Sharing -->
+      <nav class="cc-nav-strip" aria-label="Chappa V3 Navigation">
         <span class="cc-nav-brand"><span class="cc-pulse-dot"></span>CHAPPA V3</span>
-        <button type="button" class="cc-nav-btn" data-view="chat" aria-pressed="true" title="Full Native DeepSeek Harness Workspace (Alt+1)">DeepSeek</button>
-        <button type="button" class="cc-nav-btn" data-view="core" aria-pressed="false" title="Full-Bleed 3D Binary Core (Alt+C)">3D Core</button>
+        <button type="button" class="cc-nav-btn" data-view="chat" aria-pressed="true" title="Raw Native DeepSeek Harness UI & Login (Alt+1)">DeepSeek</button>
+        <button type="button" class="cc-nav-btn" data-view="core" aria-pressed="false" title="Assimilis WebGL2 22k-Particle Core Mode + Holograms (Alt+C)">Core</button>
         <button type="button" class="cc-nav-btn" data-view="godseye" aria-pressed="false" title="Full Real God's Eye View 3D Cesium Globe (Alt+G)">God's Eye</button>
         <button type="button" class="cc-nav-btn" data-view="vigil" aria-pressed="false" title="Full Real Vigil AI SOC Console (Alt+S)">Vigil SOC</button>
+        <button type="button" class="cc-nav-btn" data-act="hackingtool" title="315 HackingTools Vault — John the Ripper, Nmap, Hashcat & Terminal Launch">HackingTool</button>
         <button type="button" class="cc-nav-btn" data-view="terminal" aria-pressed="false" title="Interactive Streaming Ubuntu / WSL / PowerShell Terminal (Alt+T)">Terminal</button>
-        <button type="button" class="cc-nav-btn" data-act="ops" title="Chappa Ops: Vigil Triage, Posture, 315 Tools, Supervisor & Updates (Alt+X)">Ops</button>
-        <button type="button" class="cc-nav-btn" data-act="diagram" title="Project Interactive Hologram Diagram (Alt+H)">Diagrams</button>
-        <button type="button" class="cc-nav-btn" data-act="holo-clear" title="Active Hologram Popups (click to dismiss all)">◈ Holo <span class="cc-nav-badge" hidden>0</span></button>
-        <button type="button" class="cc-nav-btn" data-act="studio" title="Voice Studio & Keys (Alt+V)">Studio</button>
-        <span class="cc-nav-dots">${themes.map(([k, c, l]) => `<button type="button" class="cc-mini-dot" data-theme="${k}" title="${l}" style="background:${c};color:${c}" aria-pressed="false"></button>`).join('')}</span>
+        <span class="cc-nav-sep"></span>
+        <button type="button" class="cc-nav-btn cc-agy-btn" data-act="antigravity" title="Share Antigravity Models inside DeepSeek alongside DeepSeek Login"><span class="cc-agy-dot"></span>Antigravity</button>
+        <button type="button" class="cc-nav-btn" data-act="ops" title="Runtime Supervisor, Posture, Modules & Auto-Updater (Alt+X)">Ops</button>
+        <button type="button" class="cc-nav-btn" data-act="holo-clear" title="Active Hologram Popups">◈ Holo <span class="cc-nav-badge" hidden>0</span></button>
+        <button type="button" class="cc-nav-btn" data-act="studio" title="Voice Studio & Optional Theme (Alt+V)">Voice</button>
         <button type="button" class="cc-nav-collapse" title="Collapse / Expand Chappa V3 bar">«</button>
       </nav>
 
       <div class="cc-bubble" role="status" aria-live="polite"></div>
 
-      <!-- Floating Draggable 3D Hacker Mask Dock (active in native DeepSeek mode) -->
-      <section class="cc-dock" aria-label="Chappa Core">
-        <div class="cc-dock-head"><span><b>CHAPPA</b> V3</span><button class="cc-btn cc-expand" type="button" title="Open Full 3D Command Core (Alt+C)" style="min-width:22px;height:22px;padding:0 4px;border-radius:6px">${ICON.expand}</button></div>
+      <!-- Optional Floating Mini-Dock (hidden by default to keep raw DeepSeek UI 100% clean) -->
+      <section class="cc-dock" aria-label="Chappa Core" hidden>
+        <div class="cc-dock-head"><span><b>CHAPPA</b> V3</span><button class="cc-btn cc-expand" type="button" title="Open Core Mode (Alt+C)" style="min-width:22px;height:22px;padding:0 4px;border-radius:6px">${ICON.expand}</button></div>
         <canvas class="cc-dock-canvas" aria-hidden="true"></canvas>
         <div class="cc-state">CHAPPA V3 · CORE ONLINE</div>
         <div class="cc-controls">${controlsHtml()}</div>
       </section>
 
-      <!-- Full-Bleed Chappa V2 / V3 3D Holographic Command Core Stage -->
-      <section class="cc-stage-overlay" aria-label="Chappa V3 3D Command Core" hidden>
+      <!-- Full-Bleed Assimilis WebGL2 22k-Particle 3D Command Core Stage -->
+      <section class="cc-stage-overlay" aria-label="Chappa V3 Assimilis Particle Core" hidden>
         <div class="cc-stage-body">
-          <canvas class="cc-stage-matrix" aria-hidden="true"></canvas>
+          <canvas class="cc-stage-matrix" aria-hidden="true" hidden></canvas>
           <canvas class="cc-stage-mask" aria-hidden="true"></canvas>
 
           <aside class="cc-kpi-hud">
@@ -1982,13 +2033,14 @@
             <div class="cc-kpi"><span class="cc-kpi-k">FULL GOD'S EYE 3D</span><b class="cc-kpi-gods live">CESIUM 3D · READY</b></div>
             <div class="cc-kpi"><span class="cc-kpi-k">HOLOGRAM STAGE</span><b class="cc-kpi-holo">0 ACTIVE POPUPS</b></div>
             <div class="cc-kpi">
-              <span class="cc-kpi-k">MASK STATE</span>
+              <span class="cc-kpi-k">CORE PARTICLE ENGINE · 22K GPU</span>
               <div class="cc-state-dots">
                 <button type="button" class="cc-sdot active" data-st="idle">IDLE</button>
-                <button type="button" class="cc-sdot" data-st="recon">SCAN</button>
-                <button type="button" class="cc-sdot" data-st="alert">ALERT</button>
-                <button type="button" class="cc-sdot" data-st="contained">LOCK</button>
+                <button type="button" class="cc-sdot" data-st="thinking">THINK</button>
+                <button type="button" class="cc-sdot" data-st="listening">LISTEN</button>
+                <button type="button" class="cc-sdot" data-st="speaking">SPEAK</button>
               </div>
+              <div class="cc-nav-dots" style="margin-top:6px;padding:0;border:none">${corePalettes.map(([k, c, l]) => `<button type="button" class="cc-mini-dot" data-core-pal="${k}" title="${l}" style="background:${c};color:${c}" aria-pressed="${k === 'assimilis'}"></button>`).join('')}</div>
             </div>
           </aside>
 
@@ -2006,16 +2058,16 @@
             <button type="button" class="cc-node n-bl" data-orbit="terminal">
               <span class="cc-node-tag">LIVE PTY STREAM</span>
               <strong>Interactive Terminal</strong>
-              <small>Ubuntu · WSL · PowerShell + 315 Tools</small>
+              <small>Ubuntu · WSL · PowerShell</small>
             </button>
             <button type="button" class="cc-node n-br" data-orbit="ops">
-              <span class="cc-node-tag">CHAPPA V2+ OPS</span>
-              <strong>OSINT · 315 Tools · Ops</strong>
-              <small>Posture · Gmail · Supervisor · Updates</small>
+              <span class="cc-node-tag">315 TOOLS + MODELS</span>
+              <strong>HackingTool &amp; Antigravity</strong>
+              <small>John · Nmap · Hashcat · Shared Models</small>
             </button>
           </div>
 
-          <div class="cc-stage-status"><span class="cc-pulse-dot"></span><span class="cc-state">CHAPPA V3 · CORE ONLINE</span></div>
+          <div class="cc-stage-status"><span class="cc-pulse-dot"></span><span class="cc-state">ASSIMILIS WEBGL2 PARTICLE CORE · ONLINE</span></div>
         </div>
 
         <footer class="cc-cmd-dock">
@@ -2024,12 +2076,12 @@
             <button type="button" class="cc-chip" data-cmd="Draw attack kill-chain diagram">❖ Draw Diagram Hologram</button>
             <button type="button" class="cc-chip" data-cmd="Show Frankfurt 185.220.101.4 on God's Eye View">◎ Plot on Full God's Eye</button>
             <button type="button" class="cc-chip" data-cmd="Open terminal popup">⌘ Terminal Hologram</button>
-            <button type="button" class="cc-chip" data-cmd="Open ops 315 tools">⛨ 315 Tools &amp; Ops</button>
+            <button type="button" class="cc-chip" data-cmd="Open ops 315 tools">⛨ 315 HackingTools</button>
             <button type="button" class="cc-chip" data-cmd="Show telemetry chart">▤ Telemetry Chart</button>
           </div>
           <form class="cc-cmd-form">
             <span class="cc-cmd-sigil">◈</span>
-            <input type="text" class="cc-cmd-input" autocomplete="off" placeholder="Command Chappa V3 — e.g. 'look up info on user@gmail.com', 'open terminal', 'posture check github.com', 'fly to Frankfurt on God's Eye'...">
+            <input type="text" class="cc-cmd-input" autocomplete="off" placeholder="Send to DeepSeek / Antigravity or summon a Hologram (e.g. 'look up info on user@gmail.com', 'open terminal', 'fly to Frankfurt')...">
             <div class="cc-controls" style="padding:0">${controlsHtml()}</div>
             <button type="submit" class="cc-act-btn primary">Run</button>
           </form>
@@ -2041,7 +2093,7 @@
         <div class="cc-ws-bar">
           <div class="cc-ws-left">
             <button type="button" class="cc-act-btn" data-ws-go="chat">◀ DeepSeek</button>
-            <button type="button" class="cc-act-btn" data-ws-go="core">3D Core</button>
+            <button type="button" class="cc-act-btn" data-ws-go="core">Core</button>
             <span class="cc-ws-title">FULL GOD'S EYE VIEW</span>
             <span class="cc-ws-badge">FULL CESIUM 3D</span>
           </div>
@@ -2072,17 +2124,18 @@
         </div>
       </section>
 
-      <!-- Chappa V2+ Slide-Over Ops Drawer -->
+      <!-- Chappa V3 Slide-Over Ops & Antigravity Drawer -->
       <aside class="cc-ops" aria-label="Chappa V3 Operations Drawer" data-open="false">
         <div class="cc-ops-head">
-          <div><h2>CHAPPA V3 OPS</h2><small>Vigil Triage · Posture · 315 Tools · Runtime Supervisor</small></div>
+          <div><h2>CHAPPA V3 OPS</h2><small>Antigravity Models · 315 HackingTools · Runtime · Vigil</small></div>
           <button class="cc-btn cc-ops-close" type="button" title="Close Ops">${ICON.close}</button>
         </div>
         <div class="cc-ops-tabs">
-          <button type="button" class="cc-ops-tab active" data-otab="runtime">Runtime</button>
+          <button type="button" class="cc-ops-tab active" data-otab="antigravity">Antigravity</button>
           <button type="button" class="cc-ops-tab" data-otab="tools">315 Tools</button>
-          <button type="button" class="cc-ops-tab" data-otab="osint">Posture &amp; OSINT</button>
-          <button type="button" class="cc-ops-tab" data-otab="triage">Vigil Triage</button>
+          <button type="button" class="cc-ops-tab" data-otab="runtime">Runtime</button>
+          <button type="button" class="cc-ops-tab" data-otab="osint">Posture</button>
+          <button type="button" class="cc-ops-tab" data-otab="triage">Vigil</button>
         </div>
         <div class="cc-ops-body"></div>
       </aside>
@@ -2090,8 +2143,10 @@
       <aside class="cc-studio" aria-label="Voice Studio" data-open="false"></aside>`;
 
     document.body.appendChild(root);
+    document.documentElement.classList.add('chappa-bar-active');
     ui.root = root;
     ui.navStrip = root.querySelector('.cc-nav-strip');
+    ui.agyBtn = root.querySelector('.cc-agy-btn');
     ui.dock = root.querySelector('.cc-dock');
     ui.bubble = root.querySelector('.cc-bubble');
     ui.studio = root.querySelector('.cc-studio');
@@ -2117,29 +2172,31 @@
     ui.wsRail = root.querySelector('.cc-ws-rail');
     ui.wsPinsList = root.querySelector('.cc-ws-rail-list');
 
-    masks.push(createMask(root.querySelector('.cc-dock-canvas'), { intensity: S.settings.maskIntensity }));
+    masks.push(createMask(root.querySelector('.cc-dock-canvas'), { intensity: S.settings.maskIntensity, paused: true }));
     root.querySelectorAll('.cc-controls').forEach(wireControls);
     root.querySelector('.cc-dock-canvas').addEventListener('click', () => openView('core'));
     root.querySelector('.cc-expand').addEventListener('click', () => openView('core'));
     dragDock(root.querySelector('.cc-dock-head'));
 
-    // Wire Top Collapsible Panel Mode Switcher
+    // Wire Top Bar: DeepSeek, Core, God's Eye, Vigil SOC, HackingTool, Terminal, Antigravity, Ops, Voice
     root.querySelectorAll('.cc-nav-btn[data-view]').forEach((b) => {
       b.addEventListener('click', () => openView(b.dataset.view));
     });
-    root.querySelector('[data-act="ops"]').addEventListener('click', () => openOps());
-    root.querySelector('[data-act="diagram"]').addEventListener('click', () => drawDiagram(SAMPLE_DIAGRAM, 'CHAPPA V3 · ATTACK & INTEL FLOW'));
+    root.querySelector('[data-act="hackingtool"]').addEventListener('click', () => openOps(true, 'tools'));
+    root.querySelector('[data-act="antigravity"]').addEventListener('click', () => openOps(true, 'antigravity'));
+    root.querySelector('[data-act="ops"]').addEventListener('click', () => openOps(true, 'runtime'));
     root.querySelector('[data-act="studio"]').addEventListener('click', () => openStudio());
     root.querySelector('[data-act="holo-clear"]').addEventListener('click', () => {
       if (window.ChappaHolo && window.ChappaHolo.count > 0) window.ChappaHolo.dismissAll();
       else lookupEmail('alex.mercer@gmail.com', { speak: false });
     });
-    root.querySelectorAll('.cc-mini-dot').forEach((d) => {
-      d.addEventListener('click', () => { saveSettings({ theme: d.dataset.theme }); renderStudio(); });
+    root.querySelectorAll('.cc-mini-dot[data-core-pal]').forEach((d) => {
+      d.addEventListener('click', () => { saveSettings({ corePalette: d.dataset.corePal }); });
     });
     const collapseBtn = root.querySelector('.cc-nav-collapse');
     collapseBtn.addEventListener('click', () => {
       const col = ui.navStrip.classList.toggle('collapsed');
+      document.documentElement.classList.toggle('chappa-bar-active', !col);
       collapseBtn.textContent = col ? '▸' : '«';
     });
 
@@ -2260,7 +2317,93 @@
 
   async function renderOps() {
     if (!ui.opsBody) return;
-    const tab = S.opsTab || 'runtime';
+    const tab = S.opsTab || 'antigravity';
+
+    if (tab === 'antigravity') {
+      await refreshAntigravity();
+      const ag = S.antigravity || {};
+      const models = Array.isArray(ag.models) ? ag.models : [];
+      ui.opsBody.innerHTML = `
+        <div class="cc-ops-card">
+          <h3>Antigravity Model Sharing (Alongside DeepSeek Login)</h3>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
+            <span class="cc-svc-pill ${ag.ready ? 'live' : 'off'}">${ag.ready ? `READY · ${esc(ag.mode || 'connected').toUpperCase()}` : 'SETUP NEEDED'}</span>
+            <button type="button" class="cc-act-btn cc-agy-redetect">↻ Auto-Detect Local Sign-In</button>
+          </div>
+          <div style="font-size:11.5px;color:#cbd5e1;line-height:1.5">
+            <b>DeepSeek Login stays 100% active</b> — and <b>Antigravity (Shared)</b> is registered right beside DeepSeek inside DeepSeek Harness's native <b>Model Picker</b>.
+          </div>
+          <div class="cc-svc-row" style="margin-top:8px">
+            <div class="cc-svc-meta"><b>Local Antigravity CLI (agy)</b><small>${ag.agyDetected ? esc(ag.agyPath) : 'Not found in PATH / AppData / ~/.gemini'}</small></div>
+            <span class="cc-svc-pill ${ag.agyDetected ? 'live' : 'off'}">${ag.agyDetected ? 'FOUND' : 'MISSING'}</span>
+          </div>
+          <div class="cc-svc-row" style="margin-top:6px">
+            <div class="cc-svc-meta"><b>Antigravity OAuth Token</b><small>${ag.oauthTokenSet ? esc(ag.oauthSource || 'Configured') : 'Reads ~/.gemini/antigravity-cli/antigravity-oauth-token'}</small></div>
+            <span class="cc-svc-pill ${ag.oauthTokenSet ? 'live' : 'off'}">${ag.oauthTokenSet ? 'SET' : 'NONE'}</span>
+          </div>
+          <div class="cc-svc-row" style="margin-top:6px">
+            <div class="cc-svc-meta"><b>Gemini API Key Fallback</b><small>${ag.geminiApiKeySet ? 'Configured (supports native tool calls)' : 'Optional — enables direct streaming + tool calls'}</small></div>
+            <span class="cc-svc-pill ${ag.geminiApiKeySet ? 'live' : 'off'}">${ag.geminiApiKeySet ? 'SET' : 'OPT'}</span>
+          </div>
+        </div>
+        <div class="cc-ops-card">
+          <h3>Shared Antigravity Models (${models.length})</h3>
+          <div style="font-size:11px;color:#9ea8ba;margin-bottom:6px">Pick any model below directly in DeepSeek Harness's model dropdown under <b>Antigravity (Shared)</b>:</div>
+          ${models.map((m) => `<div class="cc-svc-row" style="margin-bottom:5px"><div class="cc-svc-meta"><b>${esc(m.name || m.id)}</b><small>${esc(m.id)} · ${esc(m.description || '')}</small></div></div>`).join('')}
+        </div>
+        <div class="cc-ops-card">
+          <h3>Link Token / Gemini Key / Custom agy Path (Saved Local 0600)</h3>
+          <input type="password" class="cc-ops-input cc-agy-tok" placeholder="Antigravity OAuth Bearer Token (leave blank to keep existing)">
+          <input type="password" class="cc-ops-input cc-agy-gem" placeholder="Optional Gemini API Key (AIza... for direct tool-calling)">
+          <input type="text" class="cc-ops-input cc-agy-bin" value="${esc(ag.agyPath || '')}" placeholder="Optional path to agy.exe / agy">
+          <div class="cc-ops-row">
+            <button type="button" class="cc-act-btn primary cc-agy-save">Save Local Config</button>
+            <button type="button" class="cc-act-btn cc-agy-clear">Clear Saved Keys</button>
+          </div>
+          <div class="cc-agy-msg" style="font-size:11.5px;color:#93c5fd"></div>
+        </div>`;
+
+      const msgEl = ui.opsBody.querySelector('.cc-agy-msg');
+      ui.opsBody.querySelector('.cc-agy-redetect').addEventListener('click', async () => {
+        msgEl.textContent = 'Scanning local Antigravity CLI & ~/.gemini tokens...';
+        await refreshAntigravity();
+        renderOps();
+      });
+      ui.opsBody.querySelector('.cc-agy-save').addEventListener('click', async () => {
+        const accessToken = ui.opsBody.querySelector('.cc-agy-tok').value.trim();
+        const geminiApiKey = ui.opsBody.querySelector('.cc-agy-gem').value.trim();
+        const agyPath = ui.opsBody.querySelector('.cc-agy-bin').value.trim();
+        const payload = { agyPath };
+        if (accessToken) payload.accessToken = accessToken;
+        if (geminiApiKey) payload.geminiApiKey = geminiApiKey;
+        const r = await api('/api/antigravity/config', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (r.ok) {
+          S.antigravity = await r.json();
+          updateAntigravityBadge();
+          showBubble('Antigravity', S.antigravity.ready ? 'Antigravity model sharing is ready inside DeepSeek.' : 'Saved locally.');
+          renderOps();
+        } else {
+          msgEl.textContent = `Save failed (HTTP ${r.status}).`;
+        }
+      });
+      ui.opsBody.querySelector('.cc-agy-clear').addEventListener('click', async () => {
+        const r = await api('/api/antigravity/config', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ clearToken: true, clearGeminiKey: true, agyPath: '' }),
+        });
+        if (r.ok) {
+          S.antigravity = await r.json();
+          updateAntigravityBadge();
+          renderOps();
+        }
+      });
+      return;
+    }
 
     if (tab === 'runtime') {
       await refreshServices();
@@ -2686,7 +2829,7 @@
   }
 
   window.ChappaCore = {
-    version: '3.0.0',
+    version: '3.0.1',
     base: BASE,
     createMask,
     speak,

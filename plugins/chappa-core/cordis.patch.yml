@@ -10,4 +10,4 @@
       name: '@chappa/core'
       config:
         basePath: /chappa-core
-        theme: crimson
+        theme: 'off'

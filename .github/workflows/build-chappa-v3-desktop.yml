@@ -174,7 +174,122 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Bundled portable Node + DSH web --help smoke failed ($LASTEXITCODE)" }
           & "$res/node/node.exe" -e "import('./chappa-desktop/resources/dsh/node_modules/@chappa/core/index.js').then((m) => console.log('Loaded plugin:', m.name))"
           if ($LASTEXITCODE -ne 0) { throw "Bundled @chappa/core import smoke failed ($LASTEXITCODE)" }
-          Write-Host "Bundled DeepSeek Harness smoke OK: $dshVer"
+          Write-Host "Bundled DeepSeek Harness CLI smoke OK: $dshVer"
+
+          # 6. LIVE BOOT SMOKE TEST: Prove real `dsh web --patch <overlay> --no-open` boots cleanly on Windows,
+          #    serves real DeepSeek Harness index HTML + Chappa particle core + Antigravity model sharing API!
+          $smokeRoot = Join-Path $env:RUNNER_TEMP "chappa-live-smoke"
+          if (Test-Path $smokeRoot) { Remove-Item -Recurse -Force $smokeRoot }
+          New-Item -ItemType Directory -Force -Path "$smokeRoot/dsh-home", "$smokeRoot/chappa-home" | Out-Null
+          $smokeOverlay = Join-Path $smokeRoot "overlay.yml"
+          @"
+          - insert:
+              - id: chappa-core
+                name: '@chappa/core'
+                config:
+                  basePath: /chappa-core
+                  theme: 'off'
+              - id: gods-eye-view
+                name: '@chappa/gods-eye-view'
+                config:
+                  toolLoading: on-demand
+                  autoStart: false
+                  startupTimeoutMs: 15000
+              - id: vigil
+                name: '@chappa/vigil'
+                config:
+                  toolLoading: on-demand
+                  autoStart: false
+                  autoStartWeb: false
+                  startupTimeoutMs: 15000
+              - id: threat-intel
+                name: '@chappa/threat-intel'
+                config:
+                  toolLoading: on-demand
+                  startupTimeoutMs: 15000
+              - id: telemetry-ingest
+                name: '@chappa/telemetry-ingest'
+                config:
+                  toolLoading: on-demand
+                  startupTimeoutMs: 15000
+          "@ | Set-Content -Encoding UTF8 $smokeOverlay
+
+          $smokeOut = Join-Path $smokeRoot "stdout.log"
+          $smokeErr = Join-Path $smokeRoot "stderr.log"
+          $nodeAbs = (Resolve-Path "$res/node/node.exe").Path
+          $dshBinAbs = (Resolve-Path "$res/dsh/lib/bin.js").Path
+          $dshDirAbs = (Resolve-Path "$res/dsh").Path
+          $pluginsAbs = (Resolve-Path "$res/plugins").Path
+
+          $env:DSH_HOME = "$smokeRoot/dsh-home"
+          $env:CHAPPA_HOME = "$smokeRoot/chappa-home"
+          $env:CHAPPA_PLUGINS_DIR = $pluginsAbs
+          $proc = Start-Process -FilePath $nodeAbs `
+            -ArgumentList @($dshBinAbs, "web", "--patch", $smokeOverlay, "--no-open", "--host", "127.0.0.1", "--port", "17395") `
+            -WorkingDirectory $dshDirAbs `
+            -RedirectStandardOutput $smokeOut `
+            -RedirectStandardError $smokeErr `
+            -PassThru -NoNewWindow
+
+          function Read-SharedText([string]$p) {
+            if (-not (Test-Path $p)) { return "" }
+            try {
+              $fs = [System.IO.File]::Open($p, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+              try {
+                $sr = New-Object System.IO.StreamReader($fs)
+                return $sr.ReadToEnd()
+              } finally { $fs.Dispose() }
+            } catch { return "" }
+          }
+
+          try {
+            $detectedUrl = ""
+            $deadline = (Get-Date).AddSeconds(45)
+            while ((Get-Date) -lt $deadline) {
+              if ($proc.HasExited) {
+                $o = Read-SharedText $smokeOut
+                $e = Read-SharedText $smokeErr
+                throw "LIVE BOOT FAILED: dsh web exited early ($($proc.ExitCode))`nSTDOUT:`n$o`nSTDERR:`n$e"
+              }
+              $combined = (Read-SharedText $smokeOut) + "`n" + (Read-SharedText $smokeErr)
+              $clean = [regex]::Replace($combined, "\x1b\[[0-9;]*m", "")
+              $m = [regex]::Match($clean, "(https?://127\.0\.0\.1:17395/[^\s`"'\<\>]*)")
+              if ($m.Success) {
+                $detectedUrl = $m.Groups[1].Value.TrimEnd(".", ",", ";", ")")
+                break
+              }
+              Start-Sleep -Milliseconds 400
+            }
+            if (-not $detectedUrl) {
+              $o = Read-SharedText $smokeOut
+              $e = Read-SharedText $smokeErr
+              throw "LIVE BOOT TIMED OUT waiting for dsh web URL`nSTDOUT:`n$o`nSTDERR:`n$e"
+            }
+            Write-Host "Live dsh web booted at: $detectedUrl"
+
+            $rootResp = Invoke-WebRequest -Uri $detectedUrl -SessionVariable smokeSess -UseBasicParsing -TimeoutSec 15
+            if ($rootResp.StatusCode -ne 200) { throw "Root index HTTP $($rootResp.StatusCode)" }
+            if ($rootResp.Content -notmatch "chappa-particle-core\.js") { throw "Root index missing chappa-particle-core.js injection" }
+            if ($rootResp.Content -notmatch "chappa-core\.js") { throw "Root index missing chappa-core.js injection" }
+
+            $agyResp = Invoke-WebRequest -Uri "http://127.0.0.1:17395/chappa-core/api/antigravity/status" -WebSession $smokeSess -UseBasicParsing -TimeoutSec 15
+            if ($agyResp.StatusCode -ne 200) { throw "Antigravity status HTTP $($agyResp.StatusCode)" }
+            $agyJson = $agyResp.Content | ConvertFrom-Json
+            if ($agyJson.provider -ne "antigravity" -or $agyJson.models.Count -lt 8) {
+              throw "Unexpected Antigravity status payload: $($agyResp.Content)"
+            }
+
+            $pcResp = Invoke-WebRequest -Uri "http://127.0.0.1:17395/chappa-core/assets/chappa-particle-core.js" -WebSession $smokeSess -UseBasicParsing -TimeoutSec 15
+            if ($pcResp.StatusCode -ne 200 -or $pcResp.Content -notmatch "ChappaParticleCore") {
+              throw "chappa-particle-core.js asset failed"
+            }
+
+            Write-Host "LIVE WINDOWS BOOT SMOKE 100% PASSED: Real DeepSeek Harness + All 5 @chappa/* Plugins + Particle Core + Antigravity ($($agyJson.models.Count) shared models)"
+          } finally {
+            if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+            Remove-Item -Recurse -Force $smokeRoot -ErrorAction SilentlyContinue
+            Remove-Item Env:DSH_HOME, Env:CHAPPA_HOME, Env:CHAPPA_PLUGINS_DIR -ErrorAction SilentlyContinue
+          }
           $global:LASTEXITCODE = 0
 
       - name: Build Chappa V3 Windows Setup.exe (Electron Builder NSIS)
@@ -207,23 +322,22 @@ jobs:
       - name: Publish GitHub Release with Direct Setup.exe Download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.0.0-alpha
-          name: "Chappa V3.0.0 Alpha — Full DeepSeek Harness + Real God's Eye View + Vigil AI SOC + Streaming Terminal"
+          tag_name: v3.0.1-alpha
+          name: "Chappa V3.0.1 Alpha — Raw DeepSeek Harness + DeepSeek Login + Antigravity Shared Models + Assimilis WebGL2 Core"
           body: |
-            ## Chappa V3.0.0 Alpha — Windows Desktop Setup.exe
+            ## Chappa V3.0.1 Alpha — Windows Desktop Setup.exe
 
-            **Full local replacement for plain DeepSeek Desktop** — bundles **Full DeepSeek Harness**, portable **Node.js 24**, **Real 3D God's Eye View (Cesium)**, **Full Vigil AI SOC Console**, **Interactive Streaming Ubuntu/WSL/PowerShell Terminal**, **Assimilis 3D Hologram Popups**, **315-Tool HackingTool Catalog**, and **Fish Audio Voice Studio**.
+            **100% Raw Native DeepSeek Harness + DeepSeek Login + Antigravity Model Sharing + Assimilis WebGL2 22k-Particle Core + God's Eye + Vigil SOC + 315 HackingTools.**
+
+            ### What's Fixed & Upgraded in v3.0.1-alpha
+            - **Fixed Windows DeepSeek Boot Bug**: Fixed `--patch` CLI argument ordering so real Full DeepSeek Harness (`dsh web`) boots immediately on Windows with full **DeepSeek Login**, chat, sessions, agents, and settings untouched! Verified by a live Windows boot smoke test in CI before packaging.
+            - **100% Raw Base DeepSeek UI by Default**: Removed forced crimson theme override and floating corner dock — DeepSeek looks and works exactly like stock DeepSeek, with a clean collapsible top tab strip (`DeepSeek` · `Core` · `God's Eye` · `Vigil SOC` · `HackingTool` · `Terminal` · `Antigravity`).
+            - **Antigravity Model Sharing Alongside DeepSeek Login**: Native `antigravity` LLM adapter registered directly beside `deepseek-official` inside DeepSeek's own Model Picker (`Gemini 4 Argon`, `Claude Opus 5.5`, `Claude Sonnet 5.5`, `Gemini 3.8 Flash`, `GPT-OSS 120B`, `Gemini 2.5 Pro/Flash`). Auto-detects local `agy` CLI & `~/.gemini` OAuth tokens or optional Gemini API key (`0600` local storage).
+            - **Assimilis WebGL2 22k-Particle 3D Core Face**: Replaced the old floating `1`/`0` binary face with real GPU GLSL ES 3.00 volumetric particles + 6 tilted orbital rings + voice-reactive mouth + custom `.obj` mesh sampling + 5 Assimilis palettes.
+            - **Auto-Mounted HackingTool MCP (315 Tools including John the Ripper, Nmap, Hashcat, Hydra)**: Automatically detects Ubuntu/WSL on Windows and mounts `mcp__hackingtool__*` directly into DeepSeek's tools, plus the searchable 315-tool vault tab.
 
             ### Auto-Updating Installer
-            - Run **`Chappa-V3-Setup-3.0.0.exe`** right over any future or previous install.
-            - Built-in GitHub Releases semver updater notifies you automatically on new versions while preserving `~/.dsh` (DeepSeek sessions & accounts) and `~/.chappa` (Voice keys, Vigil PostgreSQL database, pins, custom `.obj` 3D masks).
-
-            ### Highlights
-            - **100% Native DeepSeek Harness (`Alt+1`)** + collapsible Panel Mode Switcher so every native DeepSeek panel works untouched.
-            - **Full Real God's Eye View (`Alt+G`)** reverse-proxied at `/chappa-core/godseye/` with 3D Cesium globe, 30 MCP tools, live pins & smooth `chappa:flyTo` flights.
-            - **Full Real Vigil AI SOC (`Alt+S`)** reverse-proxied at `/chappa-core/vigil/` with zero-root PostgreSQL + React SOC console + 35 MCP tools.
-            - **Interactive Streaming Terminal (`Alt+T`)** for Ubuntu/WSL Bash, PowerShell & CMD, usable full-screen or inside a floating Assimilis Hologram popup.
-            - **Chappa V3 Ops Drawer (`Alt+X`)**: Local Runtime Supervisor, 315-tool searchable catalog with 1-click "Run in Terminal", Defensive Posture Check, Gmail OSINT Dossier, and Vigil Quick Triage.
+            - Run **`Chappa-V3-Setup-3.0.1.exe`** directly over `v3.0.0-alpha` (existing installs automatically prompt you to update). All `~/.dsh` DeepSeek sessions & accounts and `~/.chappa` settings are preserved.
           files: |
             chappa-desktop/dist/*.exe
             chappa-desktop/dist/SHA256SUMS.txt

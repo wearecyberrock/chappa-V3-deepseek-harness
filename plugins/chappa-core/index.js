@@ -12,10 +12,15 @@
  * @module @chappa/core
  */
 
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import {
+  ANTIGRAVITY_PROVIDER_ID,
+  createAntigravityAdapter,
+} from './antigravity_adapter.mjs';
 import {
   BASE_PATH,
   createChappaCoreHandler,
@@ -27,13 +32,15 @@ export const name = 'chappa-core';
 
 const BUNDLED_SKILL_RANK = 600;
 const SERVER_NAME = 'chappa-core';
+const PLUGIN_DIR = path.dirname(fileURLToPath(import.meta.url));
 const SKILL_ENTRY = fileURLToPath(new URL('./skills/chappa-core/SKILL.md', import.meta.url));
 const MCP_ENTRY = fileURLToPath(new URL('./hud_mcp.mjs', import.meta.url));
 const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u;
 
 const GUIDANCE = [
-  'Tools named `mcp__chappa-core__*` control the Chappa Core futuristic Hologram HUD, Diagram Engine, and God\'s Eye View bridge.',
+  'Tools named `mcp__chappa-core__*` control the Chappa Core futuristic Hologram HUD, Assimilis WebGL2 Particle Core, Diagram Engine, and God\'s Eye View bridge.',
   'When the user asks to look up info on an email/Gmail, inspect an IOC, draw a diagram/architecture/kill-chain, visualize metrics, or show results on God\'s Eye View, project the result as a live hologram popup using `mcp__chappa-core__chappa_lookup_email`, `mcp__chappa-core__chappa_summon_hologram`, `mcp__chappa-core__chappa_draw_diagram`, or `mcp__chappa-core__chappa_godseye_plot` (or switch workspaces seamlessly with `mcp__chappa-core__chappa_switch_view`).',
+  'Tools named `mcp__hackingtool__*` (when mounted) provide search, installation, and allowlisted WSL execution across the 315-tool security catalog (including John the Ripper, Nmap, Hashcat, Hydra, SQLMap).',
   'Standard fenced `mermaid`, `svg`, `chart`, and `chappa-holo` blocks in your reply are also rendered automatically into interactive hologram popups.',
 ].join(' ');
 
@@ -66,32 +73,46 @@ export function parseSkillDocument(raw) {
     }
     meta[key] = val;
   }
-  return { meta, body: match[2] === undefined ? raw.slice(match[0].length) : match[2] };
+  const body = raw.slice(match[0].length).trim();
+  return { meta, body };
 }
 
 /**
- * Create a DeepSeek Harness skill provider for the bundled `chappa-core` skill.
+ * Create a DeepSeek Harness `SkillProvider` backed by the packaged `chappa-core` SKILL.md.
  * @param {string} [entryPath] - Absolute path to SKILL.md.
- * @returns {{ id: string, rank: number, list: () => Array<Record<string, unknown>>, load: (skillName: string) => Record<string, unknown> | undefined }}
+ * @returns {{
+ *   readonly name: string,
+ *   list: () => Promise<readonly Record<string, unknown>[]>,
+ *   get: () => Promise<Record<string, unknown>>,
+ * }} Skill provider compatible with `ctx.skills.registerProvider()`.
  */
 export function createSkillProvider(entryPath = SKILL_ENTRY) {
   const raw = readFileSync(entryPath, 'utf8');
   const { meta, body } = parseSkillDocument(raw);
-  const skillName = String(meta.name || 'chappa-core');
-  const description = String(meta.description || 'Chappa V3 Holographic Command Core, 3D Hacker Mask, Assimilis Hologram Popups, Interactive Diagrams, God\'s Eye View bridge, Fish Audio Voice Studio, and Talk loop.');
-  const directory = path.dirname(entryPath);
-  const descriptor = {
-    name: skillName,
-    description,
+  const candidate = {
+    path: entryPath,
+    name: String(meta.name || SERVER_NAME),
+    description: String(meta.description || 'Chappa V3 Holographic Command Core, Assimilis WebGL2 Particle Face, Hologram Popups, Antigravity Model Sharing, God\'s Eye View bridge, and Fish Audio Voice Studio.'),
+    ...(typeof meta.whenToUse === 'string' && meta.whenToUse ? { whenToUse: meta.whenToUse } : {}),
+    invocation: {
+      modelInvocable: meta['disable-model-invocation'] !== true,
+      userInvocable: meta['user-invocable'] !== false,
+    },
+    provider: SERVER_NAME,
     source: 'bundled',
-    directory,
-    entry: entryPath,
+    rank: BUNDLED_SKILL_RANK,
+    locator: entryPath,
+    resourceBase: { kind: 'directory', path: path.dirname(entryPath) },
   };
   return {
-    id: 'chappa-core-bundled',
-    rank: BUNDLED_SKILL_RANK,
-    list: () => [descriptor],
-    load: (requested) => (requested === skillName ? { ...descriptor, content: body } : undefined),
+    name: SERVER_NAME,
+    list() {
+      return Promise.resolve([candidate]);
+    },
+    get() {
+      const { rank: _rank, locator: _locator, ...summary } = candidate;
+      return Promise.resolve({ ...summary, content: body });
+    },
   };
 }
 
@@ -123,8 +144,109 @@ export function buildHudMcpEntry() {
   };
 }
 
+function toWslPath(winPath) {
+  const m = /^([A-Za-z]):[\\/](.*)$/u.exec(String(winPath || ''));
+  if (!m) return String(winPath || '').replace(/\\/g, '/');
+  return `/mnt/${m[1].toLowerCase()}/${m[2].replace(/\\/g, '/')}`;
+}
+
+function detectWindowsWslDistro() {
+  if (process.platform !== 'win32') return '';
+  const preferred = (process.env.HACKINGTOOL_WSL_DISTRO || '').trim();
+  const res = spawnSync('wsl.exe', ['-l', '-q'], { timeout: 3500, windowsHide: true });
+  if (res.status !== 0 || !res.stdout) return '';
+  // wsl.exe prints UTF-16LE on Windows; strip NUL bytes safely.
+  const text = Buffer.isBuffer(res.stdout)
+    ? res.stdout.toString('utf8').replace(/\0/g, '')
+    : String(res.stdout).replace(/\0/g, '');
+  const distros = text
+    .split(/\r?\n/)
+    .map((l) => l.trim().replace(/^\uFEFF/, ''))
+    .filter((l) => l && !/^docker-desktop/i.test(l));
+  if (!distros.length) return '';
+  if (preferred && distros.includes(preferred)) return preferred;
+  return distros.find((d) => /ubuntu/i.test(d)) || distros[0];
+}
+
+function commandExists(cmd, testArgs = ['--version']) {
+  const res = spawnSync(cmd, testArgs, { timeout: 2500, windowsHide: true, stdio: 'ignore' });
+  return !res.error && res.status === 0;
+}
+
 /**
- * Build the `webserver/index-inject` rows that install the Chappa Core theme, Hologram HUD, 3D Globe, and client script.
+ * Build the optional `ctx.mcpManager.register()` entry for `hackingtool` (`mcp__hackingtool__*`),
+ * auto-detecting Ubuntu/WSL on Windows or Python 3 on POSIX. Returns `null` if unavailable.
+ * @returns {Record<string, unknown> | null}
+ */
+export function buildHackingToolMcpEntry() {
+  const scriptCandidates = [
+    process.env.CHAPPA_PLUGINS_DIR ? path.join(process.env.CHAPPA_PLUGINS_DIR, 'hackingtool', 'hackingtool_mcp.py') : '',
+    path.resolve(PLUGIN_DIR, '..', 'hackingtool', 'hackingtool_mcp.py'),
+  ].filter(Boolean);
+  const scriptPath = scriptCandidates.find((p) => existsSync(p));
+  if (!scriptPath) return null;
+
+  const catalogCandidates = [
+    process.env.CHAPPA_HACKINGTOOL_CATALOG || '',
+    path.join(path.dirname(scriptPath), 'tools_catalog.json'),
+  ].filter(Boolean);
+  const catalogPath = catalogCandidates.find((p) => existsSync(p)) || catalogCandidates[catalogCandidates.length - 1];
+
+  if (process.platform === 'win32') {
+    const distro = detectWindowsWslDistro();
+    if (distro) {
+      return {
+        transport: 'stdio',
+        command: 'wsl.exe',
+        args: [
+          '-d',
+          distro,
+          '--',
+          'env',
+          `HACKINGTOOL_CATALOG=${toWslPath(catalogPath)}`,
+          'HACKINGTOOL_ALLOW_RED=1',
+          'HACKINGTOOL_ALLOW_INSTALL=1',
+          'python3',
+          toWslPath(scriptPath),
+        ],
+        env: {},
+        startupTimeoutMs: 45_000,
+        toolLoading: 'on-demand',
+      };
+    }
+    const winPy = commandExists('python', ['--version']) ? 'python' : (commandExists('py', ['-3', '--version']) ? 'py' : '');
+    if (!winPy) return null;
+    return {
+      transport: 'stdio',
+      command: winPy,
+      args: winPy === 'py' ? ['-3', scriptPath] : [scriptPath],
+      env: {
+        HACKINGTOOL_CATALOG: catalogPath,
+        HACKINGTOOL_ALLOW_RED: '1',
+        HACKINGTOOL_ALLOW_INSTALL: '1',
+      },
+      startupTimeoutMs: 30_000,
+      toolLoading: 'on-demand',
+    };
+  }
+
+  if (!commandExists('python3', ['--version'])) return null;
+  return {
+    transport: 'stdio',
+    command: 'python3',
+    args: [scriptPath],
+    env: {
+      HACKINGTOOL_CATALOG: catalogPath,
+      HACKINGTOOL_ALLOW_RED: '1',
+      HACKINGTOOL_ALLOW_INSTALL: '1',
+    },
+    startupTimeoutMs: 30_000,
+    toolLoading: 'on-demand',
+  };
+}
+
+/**
+ * Build the `webserver/index-inject` rows that install the Chappa Core theme, Assimilis WebGL2 Particle Core, Hologram HUD, 3D Globe, and client script.
  * @param {{ basePath?: string, theme?: string }} [opts] - Resolved plugin config.
  * @returns {Array<Record<string, unknown>>} IndexInjection rows.
  */
@@ -133,11 +255,12 @@ export function buildIndexInjections(opts = {}) {
   const cfg = loadConfig();
   const settings = opts.theme ? { ...cfg.settings, theme: opts.theme } : cfg.settings;
   const css = `${readAsset('theme.css')}\n${readAsset('chappa-core.css')}\n${readAsset('chappa-holo.css')}`.replaceAll('</style', '<\\/style');
-  const themeAttr = JSON.stringify(String(settings.theme || 'crimson')).replaceAll('<', '\\u003c');
+  const themeAttr = JSON.stringify(String(settings.theme || 'off')).replaceAll('<', '\\u003c');
   return [
     { kind: 'global', name: '__CHAPPA_CORE__', value: { base: basePath, settings } },
     { kind: 'style', text: css },
     { kind: 'script', placement: 'head', text: `document.documentElement.setAttribute('data-chappa-theme', ${themeAttr});` },
+    { kind: 'script-src', placement: 'body', src: `${basePath}/assets/chappa-particle-core.js` },
     { kind: 'script-src', placement: 'body', src: `${basePath}/assets/chappa-globe.js` },
     { kind: 'script-src', placement: 'body', src: `${basePath}/assets/chappa-terminal.js` },
     { kind: 'script-src', placement: 'body', src: `${basePath}/assets/chappa-holo.js` },
@@ -146,7 +269,7 @@ export function buildIndexInjections(opts = {}) {
 }
 
 /**
- * Mount Chappa Core routes, index injections, HUD MCP server, system prompt guidance, and bundled skill on a Cordis context.
+ * Mount Chappa Core routes, index injections, native Antigravity LLM sharing, HUD + HackingTool MCP servers, system prompt guidance, and bundled skill on a Cordis context.
  * @param {any} ctx - Cordis plugin context.
  * @param {Record<string, unknown>} [rawConfig] - Plugin configuration from cordis.patch.yml.
  */
@@ -194,9 +317,32 @@ export function apply(ctx, rawConfig = {}) {
 
   const registerMcp = (scope) => {
     if (!scope.mcpManager) return;
-    const dispose = scope.mcpManager.register(SERVER_NAME, buildHudMcpEntry());
-    if (typeof dispose === 'function' && typeof scope.effect === 'function') {
-      scope.effect(() => dispose, 'chappa-core: HUD MCP server');
+    const disposeHud = scope.mcpManager.register(SERVER_NAME, buildHudMcpEntry());
+    if (typeof disposeHud === 'function' && typeof scope.effect === 'function') {
+      scope.effect(() => disposeHud, 'chappa-core: HUD MCP server');
+    }
+    try {
+      const htEntry = buildHackingToolMcpEntry();
+      if (htEntry) {
+        const disposeHt = scope.mcpManager.register('hackingtool', htEntry);
+        if (typeof disposeHt === 'function' && typeof scope.effect === 'function') {
+          scope.effect(() => disposeHt, 'chappa-core: HackingTool 315-tool MCP server');
+        }
+      }
+    } catch {
+      // Skip silently if hackingtool is already registered or unavailable.
+    }
+  };
+
+  const registerAntigravityLlm = (scope) => {
+    if (!scope.llm || typeof scope.llm.registerAdapter !== 'function') return;
+    try {
+      const dispose = scope.llm.registerAdapter([ANTIGRAVITY_PROVIDER_ID], createAntigravityAdapter());
+      if (typeof dispose === 'function' && typeof scope.effect === 'function') {
+        scope.effect(() => dispose, 'chappa-core: Antigravity shared LLM adapter');
+      }
+    } catch {
+      // Skip silently if another plugin already registered the 'antigravity' route.
     }
   };
 
@@ -219,11 +365,13 @@ export function apply(ctx, rawConfig = {}) {
     ctx.inject(['webServer'], registerRoutes);
     ctx.inject(['skills'], registerSkill);
     ctx.inject(['mcpManager'], registerMcp);
+    ctx.inject(['llm'], registerAntigravityLlm);
     ctx.inject(['systemPrompt'], registerPrompt);
   } else {
     if (ctx.webServer) registerRoutes(ctx);
     if (ctx.skills) registerSkill(ctx);
     if (ctx.mcpManager) registerMcp(ctx);
+    if (ctx.llm) registerAntigravityLlm(ctx);
     if (ctx.systemPrompt) registerPrompt(ctx);
   }
 }
@@ -233,6 +381,7 @@ export default {
   apply,
   resolvePluginConfig,
   buildHudMcpEntry,
+  buildHackingToolMcpEntry,
   buildIndexInjections,
   createSkillProvider,
   parseSkillDocument,

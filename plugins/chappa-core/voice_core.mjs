@@ -26,6 +26,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { getAntigravityStatus, saveAntigravityConfig } from './antigravity_adapter.mjs';
 import {
   CHAPPA_V3_VERSION,
   checkGithubReleaseUpdate,
@@ -103,15 +104,16 @@ export const DEFAULT_SETTINGS = Object.freeze({
   handsFree: false,
   autoSubmit: true,
   sttEngine: 'auto',
-  theme: 'crimson',
-  maskEnabled: true,
+  theme: 'off',
+  corePalette: 'assimilis',
+  maskEnabled: false,
   maskIntensity: 0.85,
   language: 'en',
   vigilUrl: 'http://127.0.0.1:16987',
   godsEyeUrl: 'http://127.0.0.1:14173',
 });
 
-const THEMES = new Set(['crimson', 'cyan', 'violet', 'matrix', 'graphite', 'off']);
+const THEMES = new Set(['off', 'crimson', 'cyan', 'violet', 'matrix', 'graphite']);
 const STT_ENGINES = new Set(['auto', 'browser', 'fish', 'openai', 'groq', 'local']);
 
 /** @returns {string} Directory holding `voice-config.json`. */
@@ -525,6 +527,7 @@ async function readJson(req) {
 
 const ASSETS = {
   'chappa-core.js': 'application/javascript; charset=utf-8',
+  'chappa-particle-core.js': 'application/javascript; charset=utf-8',
   'chappa-holo.js': 'application/javascript; charset=utf-8',
   'chappa-globe.js': 'application/javascript; charset=utf-8',
   'chappa-terminal.js': 'application/javascript; charset=utf-8',
@@ -556,6 +559,7 @@ export async function getStatus() {
     name: '@chappa/core',
     settings: cfg.settings,
     voices: listVoices(cfg.voices),
+    antigravity: getAntigravityStatus(),
     tts: {
       fish: { keySet: fish.value !== '', source: fish.source },
       edgeTts: Boolean(edge),
@@ -639,6 +643,16 @@ export function createChappaCoreHandler(opts = {}) {
         st.version = CHAPPA_V3_VERSION;
         st.platform = process.platform;
         sendJson(res, 200, st);
+        return true;
+      }
+      if (method === 'GET' && sub === '/api/antigravity/status') {
+        sendJson(res, 200, getAntigravityStatus());
+        return true;
+      }
+      if (method === 'POST' && sub === '/api/antigravity/config') {
+        write();
+        const body = await readJson(req);
+        sendJson(res, 200, saveAntigravityConfig(body));
         return true;
       }
       if (method === 'GET' && sub === '/api/voices') {

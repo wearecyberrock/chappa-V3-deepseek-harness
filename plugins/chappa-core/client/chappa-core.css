@@ -2,11 +2,11 @@
  * Voice Studio drawer and live transcript bubble. Colours follow html[data-chappa-theme]. */
 
 #chappa-core-root {
-  --cc-accent: var(--chappa-accent, #ff2340);
-  --cc-accent-2: var(--chappa-accent-2, #ff6b7d);
-  --cc-rgb: var(--chappa-accent-rgb, 255, 35, 64);
-  --cc-glow: var(--chappa-glow, 1);
-  --cc-glass: rgba(10, 11, 16, 0.78);
+  --cc-accent: var(--chappa-accent, #8b5cf6);
+  --cc-accent-2: var(--chappa-accent-2, #a78bfa);
+  --cc-rgb: var(--chappa-accent-rgb, 139, 92, 246);
+  --cc-glow: var(--chappa-glow, 0.85);
+  --cc-glass: rgba(11, 13, 20, 0.84);
   --cc-line: rgba(var(--cc-rgb), 0.34);
   --cc-text: #eef0f4;
   --cc-dim: #9aa0ab;

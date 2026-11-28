@@ -24,8 +24,22 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import {
+  ANTIGRAVITY_MODELS,
+  ANTIGRAVITY_PROVIDER_ID,
+  createAntigravityAdapter,
+  getAntigravityStatus,
+} from './antigravity_adapter.mjs';
 import { getGodsEyeState, lookupEmailOsint, pollHudEvents } from './hud_bus.mjs';
-import { apply, buildHudMcpEntry, buildIndexInjections, createSkillProvider, name, resolvePluginConfig } from './index.js';
+import {
+  apply,
+  buildHackingToolMcpEntry,
+  buildHudMcpEntry,
+  buildIndexInjections,
+  createSkillProvider,
+  name,
+  resolvePluginConfig,
+} from './index.js';
 import { startStandaloneServer } from './server.mjs';
 import {
   VOICE_PRESETS,
@@ -39,7 +53,7 @@ import {
 const PLUGIN_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(PLUGIN_DIR, '../..');
 
-test('bundle manifest, cordis.patch.yml, icon.svg, assets, and SKILL.md parity', () => {
+test('bundle manifest, cordis.patch.yml, icon.svg, assets, and SKILL.md parity', async () => {
   const pkg = JSON.parse(readFileSync(path.join(PLUGIN_DIR, 'package.json'), 'utf8'));
   assert.equal(pkg.name, '@chappa/core');
   assert.equal(pkg.type, 'module');
@@ -49,6 +63,7 @@ test('bundle manifest, cordis.patch.yml, icon.svg, assets, and SKILL.md parity',
   assert.ok(pkg.files.includes('skills'));
   assert.ok(pkg.files.includes('hud_bus.mjs'));
   assert.ok(pkg.files.includes('hud_mcp.mjs'));
+  assert.ok(pkg.files.includes('antigravity_adapter.mjs'));
   assert.equal(assetsPresent(), true);
 
   const patch = readFileSync(path.join(PLUGIN_DIR, 'cordis.patch.yml'), 'utf8');
@@ -60,24 +75,33 @@ test('bundle manifest, cordis.patch.yml, icon.svg, assets, and SKILL.md parity',
   assert.equal(pluginSkill, workspaceSkill);
 
   const provider = createSkillProvider();
-  const listed = provider.list();
+  assert.equal(provider.name, 'chappa-core');
+  const listed = await provider.list();
   assert.equal(listed.length, 1);
   assert.equal(listed[0].name, 'chappa-core');
-  assert.ok(provider.load('chappa-core')?.content.includes('Ultron'));
-  assert.ok(provider.load('chappa-core')?.content.includes('chappa_summon_hologram'));
+  const loaded = await provider.get();
+  assert.ok(loaded?.content.includes('Ultron'));
+  assert.ok(loaded?.content.includes('chappa_summon_hologram'));
 });
 
-test('Cordis apply() registers index-inject, webServer prefix route, HUD MCP server, prompt guidance, skill provider, and disposes cleanly', () => {
+test('Cordis apply() registers index-inject, webServer prefix route, Antigravity LLM adapter, HUD + HackingTool MCP servers, prompt guidance, skill provider, and disposes cleanly', () => {
   assert.equal(name, 'chappa-core');
   assert.deepEqual(resolvePluginConfig({ basePath: '/custom/', theme: 'cyan' }), { basePath: '/custom', theme: 'cyan' });
   const mcpEntry = buildHudMcpEntry();
   assert.equal(mcpEntry.transport, 'stdio');
   assert.ok(String(mcpEntry.args[0]).endsWith('hud_mcp.mjs'));
 
+  const htEntry = buildHackingToolMcpEntry();
+  if (htEntry) {
+    assert.equal(htEntry.transport, 'stdio');
+    assert.equal(htEntry.toolLoading, 'on-demand');
+  }
+
   const events = new Map();
   const routes = [];
   const skillProviders = [];
   const mcpServers = [];
+  const llmAdapters = [];
   const promptSections = [];
   const disposers = [];
   let disposedCount = 0;
@@ -110,6 +134,12 @@ test('Cordis apply() registers index-inject, webServer prefix route, HUD MCP ser
             return () => { disposedCount += 1; };
           },
         },
+        llm: {
+          registerAdapter(providers, adapter) {
+            llmAdapters.push({ providers, adapter });
+            return () => { disposedCount += 1; };
+          },
+        },
         systemPrompt: {
           getSectionOrder: () => 50,
           section(sec) {
@@ -124,15 +154,16 @@ test('Cordis apply() registers index-inject, webServer prefix route, HUD MCP ser
     },
   };
 
-  apply(ctx, { theme: 'crimson' });
+  apply(ctx, { theme: 'off' });
   assert.ok(events.has('webserver/index-inject'));
   assert.equal(routes.length, 1);
   assert.equal(routes[0].kind, 'prefix');
   assert.equal(routes[0].path, '/chappa-core');
   assert.equal(routes[0].auth, 'required');
   assert.equal(skillProviders.length, 1);
-  assert.equal(mcpServers.length, 1);
-  assert.equal(mcpServers[0].id, 'chappa-core');
+  assert.ok(mcpServers.some((m) => m.id === 'chappa-core'));
+  assert.equal(llmAdapters.length, 1);
+  assert.deepEqual(llmAdapters[0].providers, [ANTIGRAVITY_PROVIDER_ID]);
   assert.equal(promptSections.length, 1);
   assert.ok(promptSections[0].text.includes('chappa_summon_hologram'));
 
@@ -140,6 +171,7 @@ test('Cordis apply() registers index-inject, webServer prefix route, HUD MCP ser
   events.get('webserver/index-inject')(table);
   assert.ok(table.some((r) => r.kind === 'global' && r.name === '__CHAPPA_CORE__'));
   assert.ok(table.some((r) => r.kind === 'style' && r.text.includes('--dsw-alias-bg-base') && r.text.includes('#cc-holo-stage')));
+  assert.ok(table.some((r) => r.kind === 'script-src' && r.src === '/chappa-core/assets/chappa-particle-core.js'));
   assert.ok(table.some((r) => r.kind === 'script-src' && r.src === '/chappa-core/assets/chappa-globe.js'));
   assert.ok(table.some((r) => r.kind === 'script-src' && r.src === '/chappa-core/assets/chappa-terminal.js'));
   assert.ok(table.some((r) => r.kind === 'script-src' && r.src === '/chappa-core/assets/chappa-holo.js'));
@@ -149,7 +181,7 @@ test('Cordis apply() registers index-inject, webServer prefix route, HUD MCP ser
   assert.equal(directRows[0].value.settings.theme, 'violet');
 
   for (const d of disposers) d()();
-  assert.equal(disposedCount, 5);
+  assert.equal(disposedCount, 5 + mcpServers.length);
 });
 
 test('voice presets, speakableText stripping, sanitizeSettings, and STT selection', () => {
@@ -167,7 +199,7 @@ test('voice presets, speakableText stripping, sanitizeSettings, and STT selectio
   const clamped = sanitizeSettings({ speed: 99, maskIntensity: -5, theme: 'invalid', sttEngine: 'bogus', autoSpeak: false });
   assert.equal(clamped.speed, 2);
   assert.equal(clamped.maskIntensity, 0.2);
-  assert.equal(clamped.theme, 'crimson');
+  assert.equal(clamped.theme, 'off');
   assert.equal(clamped.sttEngine, 'auto');
   assert.equal(clamped.autoSpeak, false);
 
@@ -184,6 +216,88 @@ test('voice presets, speakableText stripping, sanitizeSettings, and STT selectio
     assert.equal(chooseSttEngine('auto', { whisperUrl: 'http://127.0.0.1:8000/v1', groq: 'gk' }), 'local');
   } finally {
     process.env = orig;
+  }
+});
+
+test('Antigravity native LlmAdapter lists models, streams text & tool-calls over SSE, and persists 0600 config safely', async () => {
+  const tmpHome = mkdtempSync(path.join(os.tmpdir(), 'chappa-agy-test-'));
+  const savedHome = process.env.CHAPPA_HOME;
+  const savedKey = process.env.GEMINI_API_KEY;
+  process.env.CHAPPA_HOME = tmpHome;
+  delete process.env.GEMINI_API_KEY;
+
+  const mockSse = [
+    'data: {"candidates":[{"content":{"parts":[{"text":"Checking perimeter "}]}}]}\n\n',
+    'data: {"candidates":[{"content":{"parts":[{"functionCall":{"name":"hackingtool_search","args":{"query":"john"}}}]}}],"usageMetadata":{"promptTokenCount":12,"candidatesTokenCount":9}}\n\n',
+  ].join('');
+
+  const mockFetch = async () => new Response(mockSse, {
+    status: 200,
+    headers: { 'content-type': 'text/event-stream' },
+  });
+
+  const srv = await startStandaloneServer({ port: 0, fetchImpl: mockFetch });
+  const base = `http://127.0.0.1:${srv.port}/chappa-core`;
+
+  try {
+    // 1. Asset serving for Assimilis WebGL2 Particle Core
+    const pcRes = await fetch(`${base}/assets/chappa-particle-core.js`);
+    assert.equal(pcRes.status, 200);
+    assert.ok((await pcRes.text()).includes('ChappaParticleCore'));
+
+    // 2. Status + 0600 config save never leaks secrets
+    const secretTok = 'ya29.test_antigravity_secret_token_999';
+    const secretGem = 'AIzaSy_test_gemini_secret_key_888';
+    const saveRes = await fetch(`${base}/api/antigravity/config`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ accessToken: secretTok, geminiApiKey: secretGem }),
+    });
+    const saveTxt = await saveRes.text();
+    assert.equal(saveRes.status, 200);
+    assert.ok(!saveTxt.includes(secretTok), 'must not echo OAuth token');
+    assert.ok(!saveTxt.includes(secretGem), 'must not echo Gemini API key');
+    const st = JSON.parse(saveTxt);
+    assert.equal(st.provider, 'antigravity');
+    assert.equal(st.ready, true);
+    assert.equal(st.oauthTokenSet, true);
+    assert.equal(st.geminiApiKeySet, true);
+    assert.equal(st.models.length, ANTIGRAVITY_MODELS.length);
+    if (process.platform !== 'win32') {
+      assert.equal(statSync(path.join(tmpHome, 'antigravity.json')).mode & 0o777, 0o600);
+    }
+
+    // 3. Direct LlmAdapter contract check (listModels, resolveModel, prepareCall, stream)
+    const adapter = createAntigravityAdapter({ fetchImpl: mockFetch });
+    const listed = await adapter.listModels(ANTIGRAVITY_PROVIDER_ID);
+    assert.equal(listed.length, ANTIGRAVITY_MODELS.length);
+    assert.equal(listed[0].badge?.text, 'Antigravity');
+
+    const resolved = await adapter.resolveModel(ANTIGRAVITY_PROVIDER_ID, 'gemini-4-argon-high');
+    assert.equal(resolved.context?.contextWindow, 1_000_000);
+    assert.equal(resolved.badge, undefined);
+
+    const prepared = await adapter.prepareCall(ANTIGRAVITY_PROVIDER_ID, 'gemini-2.5-pro');
+    const chunks = [];
+    for await (const chunk of prepared.stream({
+      provider: ANTIGRAVITY_PROVIDER_ID,
+      model: 'gemini-2.5-pro',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'Search john' }] }],
+      tools: [{ name: 'hackingtool_search', description: 'Search catalog', parameters: { type: 'object', properties: { query: { type: 'string' } } } }],
+    })) {
+      chunks.push(chunk);
+    }
+    assert.ok(chunks.some((c) => c.type === 'text-delta' && c.text.includes('Checking perimeter')));
+    assert.ok(chunks.some((c) => c.type === 'block-end' && c.block?.type === 'tool-call' && c.block.name === 'hackingtool_search'));
+    assert.ok(chunks.some((c) => c.type === 'finish' && c.reason?.kind === 'tool-calls'));
+    assert.equal(getAntigravityStatus().models.length, ANTIGRAVITY_MODELS.length);
+  } finally {
+    await srv.close();
+    rmSync(tmpHome, { recursive: true, force: true });
+    if (savedHome === undefined) delete process.env.CHAPPA_HOME;
+    else process.env.CHAPPA_HOME = savedHome;
+    if (savedKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = savedKey;
   }
 });
 

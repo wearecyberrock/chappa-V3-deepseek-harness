@@ -11,34 +11,34 @@
  * ======================================================================================== */
 
 #chappa-core-root {
-  --cc-holo: var(--chappa-accent, #ff2340);
-  --cc-holo-2: var(--chappa-accent-2, #ff6b7d);
-  --cc-holo-rgb: var(--chappa-accent-rgb, 255, 35, 64);
-  --cc-holo-bg: var(--chappa-holo-bg, rgba(14, 4, 8, 0.93));
-  --cc-holo-dim: rgba(var(--cc-holo-rgb), 0.38);
+  --cc-holo: var(--chappa-accent, #8b5cf6);
+  --cc-holo-2: var(--chappa-accent-2, #c4b5fd);
+  --cc-holo-rgb: var(--chappa-accent-rgb, 139, 92, 246);
+  --cc-holo-bg: var(--chappa-holo-bg, rgba(10, 11, 18, 0.92));
+  --cc-holo-dim: rgba(var(--cc-holo-rgb), 0.36);
   --cc-ok: #2ee59d;
   --cc-warn: #ffb84d;
   --cc-danger: #ff3b5c;
 }
 
-/* --- Compact Top Floating Tactical Strip (visible over DeepSeek Harness chat) ------------- */
+/* --- Slim Top Chappa Tab Strip (sits cleanly over raw stock DeepSeek Harness) -------------- */
 .cc-nav-strip {
   position: fixed;
-  top: 10px;
+  top: 6px;
   left: 50%;
   transform: translateX(-50%);
   pointer-events: auto;
   z-index: 2147483040;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 8px;
+  gap: 3px;
+  padding: 3px 6px;
   border-radius: 999px;
-  background: linear-gradient(180deg, rgba(var(--cc-holo-rgb), 0.14), rgba(8, 6, 12, 0.88));
-  border: 1px solid rgba(var(--cc-holo-rgb), 0.42);
-  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.6), 0 0 calc(24px * var(--cc-glow)) rgba(var(--cc-holo-rgb), 0.22);
-  backdrop-filter: blur(16px) saturate(1.25);
-  max-width: calc(100vw - 24px);
+  background: rgba(15, 17, 24, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45), 0 0 calc(16px * var(--cc-glow)) rgba(var(--cc-holo-rgb), 0.14);
+  backdrop-filter: blur(16px) saturate(1.2);
+  max-width: calc(100vw - 20px);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -46,36 +46,58 @@
 .cc-nav-brand {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   padding: 0 8px 0 4px;
-  border-right: 1px solid rgba(var(--cc-holo-rgb), 0.25);
+  border-right: 1px solid rgba(255, 255, 255, 0.12);
   font-weight: 800;
-  letter-spacing: 0.14em;
-  font-size: 10.5px;
-  color: #fff;
+  letter-spacing: 0.13em;
+  font-size: 10px;
+  color: #f3f5fa;
   white-space: nowrap;
 }
+.cc-nav-sep {
+  width: 1px;
+  height: 15px;
+  background: rgba(255, 255, 255, 0.14);
+  margin: 0 2px;
+  flex: none;
+}
 .cc-pulse-dot {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--cc-holo);
-  box-shadow: 0 0 calc(12px * var(--cc-glow)) var(--cc-holo);
+  box-shadow: 0 0 calc(10px * var(--cc-glow)) var(--cc-holo);
   flex: none;
+}
+.cc-agy-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #64748b;
+  flex: none;
+  transition: background 0.2s, box-shadow 0.2s;
+}
+.cc-agy-dot.live {
+  background: #38bdf8;
+  box-shadow: 0 0 9px #38bdf8;
+}
+.cc-nav-btn.cc-agy-ready {
+  color: #e0f2fe;
 }
 .cc-nav-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 26px;
-  padding: 0 10px;
+  height: 24px;
+  padding: 0 9px;
   border-radius: 999px;
   border: 1px solid transparent;
   background: transparent;
-  color: #cfd5e2;
-  font-size: 10.5px;
+  color: #c9d1e0;
+  font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   cursor: pointer;
   white-space: nowrap;
@@ -83,27 +105,27 @@
 }
 .cc-nav-btn:hover {
   color: #fff;
-  background: rgba(var(--cc-holo-rgb), 0.14);
-  border-color: rgba(var(--cc-holo-rgb), 0.35);
+  background: rgba(var(--cc-holo-rgb), 0.16);
+  border-color: rgba(var(--cc-holo-rgb), 0.34);
 }
 .cc-nav-btn[aria-pressed="true"],
 .cc-nav-btn.active {
   color: #fff;
   background: rgba(var(--cc-holo-rgb), 0.28);
   border-color: var(--cc-holo);
-  box-shadow: 0 0 calc(14px * var(--cc-glow)) rgba(var(--cc-holo-rgb), 0.4);
+  box-shadow: 0 0 calc(12px * var(--cc-glow)) rgba(var(--cc-holo-rgb), 0.36);
 }
 .cc-nav-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 16px;
-  height: 16px;
+  min-width: 15px;
+  height: 15px;
   padding: 0 4px;
   border-radius: 999px;
   background: var(--cc-holo);
   color: #fff;
-  font-size: 9.5px;
+  font-size: 9px;
   font-weight: 800;
 }
 .cc-nav-badge[hidden] { display: none; }
@@ -118,7 +140,7 @@
   width: 11px;
   height: 11px;
   border-radius: 50%;
-  border: 1.5px solid rgba(255, 255, 255, 0.3);
+  border: 1.5px solid rgba(255, 255, 255, 0.32);
   cursor: pointer;
   padding: 0;
   transition: transform 0.12s;
@@ -126,18 +148,47 @@
 .cc-mini-dot:hover { transform: scale(1.22); }
 .cc-mini-dot[aria-pressed="true"] { border-color: #fff; box-shadow: 0 0 8px currentColor; transform: scale(1.16); }
 
-/* --- Full-Bleed Chappa V2 / V3 3D Command Core Stage -------------------------------------- */
+/* --- Full-Bleed Assimilis WebGL2 22k-Particle Command Core Stage -------------------------- */
 .cc-stage-overlay {
+  --cc-holo: #8b5cf6;
+  --cc-holo-2: #c4b5fd;
+  --cc-holo-rgb: 139, 92, 246;
+  --cc-holo-bg: rgba(11, 9, 20, 0.88);
   position: fixed;
   inset: 0;
   pointer-events: auto;
   z-index: 2147483010;
   display: flex;
   flex-direction: column;
-  background-color: var(--chappa-bg, #050205);
+  background-color: #05050b;
   background-image:
-    radial-gradient(circle at 50% 47%, rgba(var(--cc-holo-rgb), calc(0.18 * var(--cc-glow))), rgba(var(--cc-holo-rgb), calc(0.05 * var(--cc-glow))) 44%, var(--chappa-bg, #050205) 78%);
+    radial-gradient(circle at 50% 45%, rgba(var(--cc-holo-rgb), 0.16), rgba(var(--cc-holo-rgb), 0.04) 44%, #05050b 78%);
   overflow: hidden;
+}
+.cc-stage-overlay[data-core-pal="cyan"] {
+  --cc-holo: #00e5ff;
+  --cc-holo-2: #7df2ff;
+  --cc-holo-rgb: 0, 229, 255;
+  --cc-holo-bg: rgba(5, 14, 22, 0.88);
+}
+.cc-stage-overlay[data-core-pal="crimson"] {
+  --cc-holo: #ff2340;
+  --cc-holo-2: #ff6b7d;
+  --cc-holo-rgb: 255, 35, 64;
+  --cc-holo-bg: rgba(18, 5, 10, 0.9);
+}
+.cc-stage-overlay[data-core-pal="matrix"] {
+  --cc-holo: #22ff7a;
+  --cc-holo-2: #86efac;
+  --cc-holo-rgb: 34, 255, 122;
+  --cc-holo-bg: rgba(4, 16, 10, 0.9);
+}
+.cc-stage-overlay[data-core-pal="graphite"] {
+  --cc-holo: #4c8dff;
+  --cc-holo-2: #93c5fd;
+  --cc-holo-rgb: 76, 141, 255;
+  --cc-holo-bg: rgba(16, 18, 22, 0.94);
+  --cc-glow: 0;
 }
 .cc-stage-overlay[hidden] { display: none; }
 .cc-stage-overlay::before {
@@ -146,17 +197,16 @@
   inset: 0;
   pointer-events: none;
   background-image:
-    linear-gradient(to right, rgba(var(--cc-holo-rgb), calc(0.05 * var(--cc-glow))) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(var(--cc-holo-rgb), calc(0.05 * var(--cc-glow))) 1px, transparent 1px);
-  background-size: 52px 52px;
-  opacity: 0.72;
+    radial-gradient(rgba(var(--cc-holo-rgb), 0.14) 1px, transparent 1px);
+  background-size: 36px 36px;
+  opacity: 0.45;
 }
 .cc-stage-overlay::after {
   content: "";
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: repeating-linear-gradient(0deg, transparent 0 3px, rgba(var(--cc-holo-rgb), calc(0.03 * var(--cc-glow))) 3px 4px);
+  background: radial-gradient(circle at 50% 48%, transparent 52%, rgba(2, 2, 7, 0.65) 100%);
 }
 .cc-stage-body {
   position: relative;
@@ -164,16 +214,16 @@
   min-height: 0;
   overflow: hidden;
 }
-.cc-stage-matrix,
+.cc-stage-matrix { display: none !important; }
 .cc-stage-mask {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   display: block;
+  z-index: 2;
+  cursor: grab;
 }
-.cc-stage-matrix { pointer-events: none; z-index: 1; opacity: 0.75; }
-.cc-stage-mask { z-index: 2; cursor: grab; }
 .cc-stage-mask:active { cursor: grabbing; }
 
 /* Floating Top-Left Live Telemetry KPI HUD (Chappa V2 heritage) */
@@ -964,7 +1014,7 @@
   gap: 6px;
   margin-top: 10px;
   padding-top: 8px;
-  border-top: 1px dashed rgba(var(--chappa-accent-rgb, 255, 35, 64), 0.24);
+  border-top: 1px dashed rgba(var(--chappa-accent-rgb, 139, 92, 246), 0.28);
 }
 .cc-turn-pill {
   display: inline-flex;
@@ -972,18 +1022,18 @@
   gap: 5px;
   padding: 4px 10px;
   border-radius: 999px;
-  border: 1px solid rgba(var(--chappa-accent-rgb, 255, 35, 64), 0.45);
-  background: rgba(var(--chappa-accent-rgb, 255, 35, 64), 0.12);
-  color: var(--chappa-accent-2, #ff6b7d);
+  border: 1px solid rgba(var(--chappa-accent-rgb, 139, 92, 246), 0.45);
+  background: rgba(var(--chappa-accent-rgb, 139, 92, 246), 0.14);
+  color: var(--chappa-accent-2, #c4b5fd);
   font: 700 10.5px/1.2 ui-monospace, Menlo, monospace;
   letter-spacing: 0.06em;
   cursor: pointer;
   transition: background 0.14s, color 0.14s, box-shadow 0.14s;
 }
 .cc-turn-pill:hover {
-  background: rgba(var(--chappa-accent-rgb, 255, 35, 64), 0.28);
+  background: rgba(var(--chappa-accent-rgb, 139, 92, 246), 0.3);
   color: #fff;
-  box-shadow: 0 0 14px rgba(var(--chappa-accent-rgb, 255, 35, 64), 0.35);
+  box-shadow: 0 0 14px rgba(var(--chappa-accent-rgb, 139, 92, 246), 0.35);
 }
 
 /* Graphite quiet mode overrides */
@@ -1016,6 +1066,7 @@ html[data-chappa-theme="graphite"] .cc-stage-overlay::after { display: none !imp
   padding: 4px 8px;
 }
 .cc-nav-strip.collapsed .cc-nav-btn,
+.cc-nav-strip.collapsed .cc-nav-sep,
 .cc-nav-strip.collapsed .cc-nav-dots { display: none; }
 .cc-nav-collapse {
   border: 1px solid rgba(var(--cc-holo-rgb), 0.35);
