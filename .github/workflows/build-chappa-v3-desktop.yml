@@ -97,7 +97,7 @@ jobs:
           Copy-Item -Force $nodeExe "$res/node/node.exe"
 
           # 2. Deploy hoisted Windows x64 production Full DeepSeek Harness, then materialize 100% symlink-free tree
-          pnpm deploy --filter @deepseek-ai/dsh --prod --legacy --node-linker hoisted --os win32 --cpu x64 "$dshRaw"
+          pnpm --filter @deepseek-ai/dsh deploy --legacy --prod --config.allow-unused-patches=true --config.node-linker=hoisted --config.auto-install-peers=false --config.link-workspace-packages=true --config.hoist-workspace-packages=false "$dshRaw"
           if ($LASTEXITCODE -ne 0) { throw "pnpm deploy failed with exit code $LASTEXITCODE" }
           node chappa-desktop/scripts/materialize-resources.mjs copy "$dshRaw" "$res/dsh"
           if ($LASTEXITCODE -ne 0) { throw "materialize-resources failed for dsh" }
