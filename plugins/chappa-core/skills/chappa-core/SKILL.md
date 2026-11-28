@@ -1,43 +1,34 @@
 ---
 name: chappa-core
-description: Chappa V2 Crimson OLED HUD, sharply defined 3D binary Hacker Mask, Fish Audio TTS (Ultron, JARVIS, Roamie), Voice Studio cloning/management, and back-and-forth Talk-to-Text voice loop for DeepSeek Harness.
+description: Chappa V3 Holographic Command Core for DeepSeek Harness — Chappa V2 3D binary Hacker Mask, Assimilis-style JARVIS hologram popups (OSINT/Gmail dossiers, interactive Mermaid/SVG diagrams, telemetry charts), seamless God's Eye View & Vigil SOC workspace switching, Fish Audio Voice Studio (Ultron, JARVIS, Roamie), and Talk loop.
 ---
 
 # Chappa Core (`@chappa/core`)
 
-Use this skill when the user asks about the **Chappa V2 look**, the **3D Hacker Mask**, **Fish Audio voices** (Ultron, JARVIS, Roamie, or custom/cloned voices), **Voice Studio**, or **back-and-forth voice conversation** inside DeepSeek Harness.
+Use this skill when the user wants **Chappa V2/V3 futuristic holographic visuals**, **Assimilis-style popup hologram outputs** (such as an OSINT/Gmail dossier, interactive diagram, or telemetry chart), **seamless God's Eye View / Vigil SOC switching**, the **3D Binary Hacker Mask**, **Fish Audio voices** (Ultron, JARVIS, Roamie, or cloned voices), or the **Voice Studio / Talk loop** inside DeepSeek Harness.
 
-## What Is Included
+## MCP Tools (`mcp__chappa-core__*`)
 
-1. **Chappa V2 HUD Theme (`theme.css`)** — Overrides DeepSeek Harness `--dsw-alias-*` and `--shiki-*` tokens across all screens. Four built-in presets plus DeepSeek default:
-   - **Chappa Crimson** (`#ff2340`, default)
-   - **Cyber Cyan** (`#19d3ff`)
-   - **Matrix Green** (`#22ff7a`)
-   - **Quiet Graphite** (`#4c8dff`, zero glow)
-2. **Functional 3D Binary Hacker Mask (`chappa-core.js`)** — Shaded `1`/`0` particle shell with high-definition brows, glowing tracking eyes + slit pupils, nose ridge/nostrils, cheekbones, handlebar moustache, articulated mouth + audio-reactive equalizer teeth, and goatee.
-   - `IDLE`: gentle drift, pointer parallax, natural blinking
-   - `LISTENING`: wide eyes + live mic waveform ring
-   - `THINKING`: vertical neural scan while DeepSeek streams
-   - `SPEAKING`: live Web Audio `AnalyserNode` drives eye glow + mouth opening + equalizer teeth
-   - Click the floating dock mask to open **Focus Mode** (full-screen mask + voice controls).
-3. **Assimilis Voice Core (`voice_core.mjs`)**:
-   - **Fish Audio TTS** (`/chappa-core/api/tts`) with built-in presets:
-     - **Ultron** (`a0739d5765be4143a15dc37f91f19163`)
-     - **JARVIS** (`06cfdb3653a4496983d6ad77f98cc184`)
-     - **Roamie** (`2680da81de8348a68e1f4dbaa79272f1`)
-   - Graceful fallback chain: Fish Audio (`s2.1-pro-free` -> `s2.1-pro` -> `s1`) -> optional local `edge-tts` CLI -> instant browser Web Speech API.
-   - **Talk / Record Voice-to-Text** (`/chappa-core/api/stt`): click mic to talk (auto-stops on silence), hold mic for push-to-talk, or toggle **Hands-Free** (`Alt+L`) for a continuous back-and-forth voice loop. Supports instant browser `SpeechRecognition`, Fish Audio ASR, Groq Whisper, OpenAI Whisper, or any OpenAI-compatible local Whisper URL.
-4. **Voice Studio Drawer (`Alt+V`)**:
-   - Switch and preview voices, paste any `fish.audio/m/<id>` link or voice ID, record/upload a 15-second sample to clone a voice on Fish Audio, configure local-only API keys (`~/.chappa/voice-config.json`, `0600`), switch themes/mask intensity, and quick-launch Vigil SOC & God's Eye View.
+1. **`chappa_summon_hologram`** — Summon a draggable, resizable Assimilis/JARVIS 3D hologram popup (`dossier`, `diagram`, `chart`, `godseye`, `table`, `markdown`, `code`, `html`, `svg`, `image`, `video`, `iframe`, `vigil`).
+2. **`chappa_draw_diagram`** — Project an interactive holographic diagram (`graph LR`/`flowchart TD` Mermaid DSL, JSON `{nodes, edges}`, or SVG) with pan/zoom, LR/TD layout switcher, live Split Code editor, and SVG export.
+3. **`chappa_lookup_email`** — Perform a passive, read-only DNS/MX/SPF/DMARC and provider OSINT lookup on an email/Gmail address and immediately project a structured Hologram Dossier popup + plot mail infrastructure on God's Eye View.
+4. **`chappa_godseye_plot`** — Plot geospatial pins and great-circle threat/intel arcs onto God's Eye View, fly the camera, and optionally switch seamlessly to God's Eye View or open a floating God's Eye hologram popup.
+5. **`chappa_switch_view`** — Seamlessly switch between `core` (full-bleed 3D Binary Hacker Mask Command Core), `chat` (DeepSeek Harness chat + floating dock), `godseye` (God's Eye View 3D Globe), and `vigil` (Vigil AI SOC), change Mask State (`IDLE`, `RECON`, `ALERT`, `CONTAINED`), or dismiss holograms.
 
-## Keyboard Shortcuts
+## Automatic Chat Projection
 
-- `Alt+M` — Start/stop talking (voice-to-text)
-- `Alt+L` — Toggle Hands-Free back-and-forth conversation loop
-- `Alt+V` — Open/close Voice Studio drawer
-- `Esc` — Close Focus Mode / Voice Studio / stop current speech
+Even without calling MCP tools, fenced ` ```mermaid `, ` ```diagram `, ` ```svg `, ` ```chart `, and ` ```chappa-holo ` blocks — as well as replies containing emails, IPs, CVEs, or `lat, lon` coordinates — automatically attach **◈ Project Hologram** / **◎ Plot on God's Eye** pills and auto-summon hologram popups when `autoHolo` is enabled.
+
+## HUD Modes & Keyboard Shortcuts
+
+- `Alt+C` — Toggle **Full-Bleed 3D Binary Hacker Mask Command Core** (Matrix rain, Assimilis orbital rings, live KPI HUD, 4 orbital quick-launch nodes, futuristic command bar)
+- `Alt+G` — Seamlessly switch to **God's Eye View** (3D Holographic Tactical Globe + live Cesium server bridge + clickable pin rail)
+- `Alt+S` — Seamlessly switch to **Vigil AI SOC**
+- `Alt+H` — Launch an **Interactive Holographic Diagram**
+- `Alt+V` — Open/close **Voice & HUD Studio** (Ultron, JARVIS, Roamie, Fish cloning, STT engine, 6 themes including Chappa Crimson, Cyber Cyan, Assimilis Violet, Matrix Green, Quiet Graphite)
+- `Alt+M` — Talk (voice-to-text) · `Alt+L` — Hands-Free back-and-forth loop · `Esc` — Dismiss holograms / close overlay
 
 ## Configuration & Security
 
 - Keys are read from environment variables first (`FISH_AUDIO_API_KEY`, `GROQ_API_KEY`, `OPENAI_API_KEY`, `CHAPPA_WHISPER_URL`), then from `~/.chappa/voice-config.json` (owner-only `0600`).
-- Never ask the user to paste API keys into chat; tell them to set env vars or paste keys directly into the **Voice Studio -> Keys** drawer.
+- Shared HUD event bus and God's Eye pin store live in `~/.chappa/` with `0600` owner-only permissions. Never ask the user to paste API keys into chat.

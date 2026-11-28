@@ -17,14 +17,15 @@
  */
 
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { apply, buildIndexInjections, createSkillProvider, name, resolvePluginConfig } from './index.js';
+import { getGodsEyeState, lookupEmailOsint, pollHudEvents } from './hud_bus.mjs';
+import { apply, buildHudMcpEntry, buildIndexInjections, createSkillProvider, name, resolvePluginConfig } from './index.js';
 import { startStandaloneServer } from './server.mjs';
 import {
   VOICE_PRESETS,
@@ -46,6 +47,8 @@ test('bundle manifest, cordis.patch.yml, icon.svg, assets, and SKILL.md parity',
   assert.ok(pkg.engines?.dsh);
   assert.ok(pkg.files.includes('client'));
   assert.ok(pkg.files.includes('skills'));
+  assert.ok(pkg.files.includes('hud_bus.mjs'));
+  assert.ok(pkg.files.includes('hud_mcp.mjs'));
   assert.equal(assetsPresent(), true);
 
   const patch = readFileSync(path.join(PLUGIN_DIR, 'cordis.patch.yml'), 'utf8');
@@ -61,15 +64,21 @@ test('bundle manifest, cordis.patch.yml, icon.svg, assets, and SKILL.md parity',
   assert.equal(listed.length, 1);
   assert.equal(listed[0].name, 'chappa-core');
   assert.ok(provider.load('chappa-core')?.content.includes('Ultron'));
+  assert.ok(provider.load('chappa-core')?.content.includes('chappa_summon_hologram'));
 });
 
-test('Cordis apply() registers index-inject, webServer prefix route, skill provider, and disposes cleanly', () => {
+test('Cordis apply() registers index-inject, webServer prefix route, HUD MCP server, prompt guidance, skill provider, and disposes cleanly', () => {
   assert.equal(name, 'chappa-core');
   assert.deepEqual(resolvePluginConfig({ basePath: '/custom/', theme: 'cyan' }), { basePath: '/custom', theme: 'cyan' });
+  const mcpEntry = buildHudMcpEntry();
+  assert.equal(mcpEntry.transport, 'stdio');
+  assert.ok(String(mcpEntry.args[0]).endsWith('hud_mcp.mjs'));
 
   const events = new Map();
   const routes = [];
   const skillProviders = [];
+  const mcpServers = [];
+  const promptSections = [];
   const disposers = [];
   let disposedCount = 0;
 
@@ -95,6 +104,19 @@ test('Cordis apply() registers index-inject, webServer prefix route, skill provi
             return () => { disposedCount += 1; };
           },
         },
+        mcpManager: {
+          register(id, entry) {
+            mcpServers.push({ id, entry });
+            return () => { disposedCount += 1; };
+          },
+        },
+        systemPrompt: {
+          getSectionOrder: () => 50,
+          section(sec) {
+            promptSections.push(sec);
+            return () => { disposedCount += 1; };
+          },
+        },
         effect(fn) {
           disposers.push(fn);
         },
@@ -109,18 +131,24 @@ test('Cordis apply() registers index-inject, webServer prefix route, skill provi
   assert.equal(routes[0].path, '/chappa-core');
   assert.equal(routes[0].auth, 'required');
   assert.equal(skillProviders.length, 1);
+  assert.equal(mcpServers.length, 1);
+  assert.equal(mcpServers[0].id, 'chappa-core');
+  assert.equal(promptSections.length, 1);
+  assert.ok(promptSections[0].text.includes('chappa_summon_hologram'));
 
   const table = [];
   events.get('webserver/index-inject')(table);
   assert.ok(table.some((r) => r.kind === 'global' && r.name === '__CHAPPA_CORE__'));
-  assert.ok(table.some((r) => r.kind === 'style' && r.text.includes('--dsw-alias-bg-base')));
+  assert.ok(table.some((r) => r.kind === 'style' && r.text.includes('--dsw-alias-bg-base') && r.text.includes('#cc-holo-stage')));
+  assert.ok(table.some((r) => r.kind === 'script-src' && r.src === '/chappa-core/assets/chappa-globe.js'));
+  assert.ok(table.some((r) => r.kind === 'script-src' && r.src === '/chappa-core/assets/chappa-holo.js'));
   assert.ok(table.some((r) => r.kind === 'script-src' && r.src === '/chappa-core/assets/chappa-core.js'));
 
-  const directRows = buildIndexInjections({ theme: 'graphite' });
-  assert.equal(directRows[0].value.settings.theme, 'graphite');
+  const directRows = buildIndexInjections({ theme: 'violet' });
+  assert.equal(directRows[0].value.settings.theme, 'violet');
 
   for (const d of disposers) d()();
-  assert.equal(disposedCount, 3);
+  assert.equal(disposedCount, 5);
 });
 
 test('voice presets, speakableText stripping, sanitizeSettings, and STT selection', () => {
@@ -295,6 +323,197 @@ test('live standalone server: assets, status, 0600 settings, Fish TTS + fallback
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
+  }
+});
+
+test('HUD hologram bus, God\'s Eye View plot/focus, passive Gmail OSINT dossier, and service probe routes', async () => {
+  const tmpHome = mkdtempSync(path.join(os.tmpdir(), 'chappa-hud-test-'));
+  const savedHome = process.env.CHAPPA_HOME;
+  process.env.CHAPPA_HOME = tmpHome;
+
+  const mockDns = {
+    resolveMx: async () => [{ priority: 5, exchange: 'gmail-smtp-in.l.google.com' }],
+    resolveTxt: async (host) => (host.startsWith('_dmarc.')
+      ? [['v=DMARC1; p=none; sp=quarantine; rua=mailto:mailauth-reports@google.com']]
+      : [['v=spf1 redirect=_spf.google.com']]),
+    resolve4: async () => ['142.250.114.27'],
+  };
+
+  const srv = await startStandaloneServer({
+    port: 0,
+    dnsResolver: mockDns,
+    fetchImpl: async () => new Response('ok', { status: 200 }),
+  });
+  const base = `http://127.0.0.1:${srv.port}/chappa-core`;
+
+  try {
+    // Serve new client assets.
+    assert.equal((await fetch(`${base}/assets/chappa-holo.css`)).status, 200);
+    assert.equal((await fetch(`${base}/assets/chappa-holo.js`)).status, 200);
+    assert.equal((await fetch(`${base}/assets/chappa-globe.js`)).status, 200);
+
+    // 1. Poll initial cursor -> seq 0, empty events.
+    const p0 = await (await fetch(`${base}/api/hud/poll?since=0`)).json();
+    assert.equal(p0.ok, true);
+    assert.equal(p0.events.length, 0);
+
+    // 2. Summon a hologram diagram + switch view + dismiss -> poll receives them in order.
+    const sum = await (await fetch(`${base}/api/hud/summon`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ media: 'diagram', title: 'Attack Graph', body: 'graph LR\n A[Host] --> B[Vigil]' }),
+    })).json();
+    assert.equal(sum.ok, true);
+    assert.equal(sum.event.type, 'summon_panel');
+
+    const sw = await (await fetch(`${base}/api/hud/view`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ view: 'godseye', maskState: 'ALERT' }),
+    })).json();
+    assert.equal(sw.ok, true);
+    assert.equal(sw.events.length, 2);
+
+    const p1 = await (await fetch(`${base}/api/hud/poll?since=0`)).json();
+    assert.equal(p1.events.length, 3);
+    assert.equal(p1.events[0].title, 'Attack Graph');
+    assert.equal(p1.events[1].view, 'godseye');
+    assert.equal(p1.events[2].state, 'ALERT');
+
+    // 3. Passive Gmail OSINT dossier + auto-plot on God's Eye View.
+    const osintRes = await fetch(`${base}/api/osint/email`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'Alex.Mercer+ops@gmail.com', plotOnGodsEye: true }),
+    });
+    assert.equal(osintRes.status, 200);
+    const osintJson = await osintRes.json();
+    assert.equal(osintJson.ok, true);
+    assert.equal(osintJson.dossier.entityType, 'GMAIL OSINT DOSSIER');
+    assert.equal(osintJson.dossier.canonical, 'alexmercer@gmail.com');
+    assert.ok(osintJson.dossier.diagram.includes('graph LR'));
+    assert.equal(osintJson.dossier.pin.lat, 37.422);
+
+    // Invalid email must reject cleanly with 400.
+    const badEmail = await fetch(`${base}/api/osint/email`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'not-an-email' }),
+    });
+    assert.equal(badEmail.status, 400);
+
+    // 4. God's Eye View plot + focus + state persistence.
+    const plotRes = await (await fetch(`${base}/api/godseye/plot`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        pins: [{ id: 'fra-1', label: 'Frankfurt IX', lat: 50.1109, lon: 8.6821, severity: 'high' }],
+        arcs: [{ fromLat: 50.1109, fromLon: 8.6821, toLat: 18.0179, toLon: -76.8099, label: 'SSH' }],
+      }),
+    })).json();
+    assert.equal(plotRes.ok, true);
+    assert.ok(plotRes.state.pins.some((p) => p.id === 'fra-1'));
+    assert.equal(plotRes.state.arcs.length, 1);
+
+    const focusBad = await fetch(`${base}/api/godseye/focus`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ lat: 999, lon: 0 }),
+    });
+    assert.equal(focusBad.status, 400);
+
+    const geState = await (await fetch(`${base}/api/godseye/state`)).json();
+    assert.equal(geState.ok, true);
+    assert.ok(geState.pins.length >= 2);
+
+    // 5. Direct unit test of lookupEmailOsint with offline resolver fallback.
+    const directDossier = await lookupEmailOsint('sec@proton.me', { resolver: mockDns });
+    assert.equal(directDossier.pin.lat, 46.2044);
+
+    // 6. Services status probe.
+    const svc = await (await fetch(`${base}/api/services/status`)).json();
+    assert.equal(svc.ok, true);
+    assert.equal(svc.services.vigil.live, true);
+  } finally {
+    await srv.close();
+    rmSync(tmpHome, { recursive: true, force: true });
+    if (savedHome === undefined) delete process.env.CHAPPA_HOME;
+    else process.env.CHAPPA_HOME = savedHome;
+  }
+});
+
+test('live stdio MCP server (hud_mcp.mjs) lists and executes all 5 hologram & God\'s Eye tools', async () => {
+  const tmpHome = mkdtempSync(path.join(os.tmpdir(), 'chappa-mcp-test-'));
+  const savedHome = process.env.CHAPPA_HOME;
+  process.env.CHAPPA_HOME = tmpHome;
+
+  const child = spawn(process.execPath, [path.join(PLUGIN_DIR, 'hud_mcp.mjs')], {
+    env: { ...process.env, CHAPPA_HOME: tmpHome },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+
+  const pending = new Map();
+  let buf = '';
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (chunk) => {
+    buf += chunk;
+    let nl;
+    while ((nl = buf.indexOf('\n')) !== -1) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (!line) continue;
+      const msg = JSON.parse(line);
+      const resolve = pending.get(msg.id);
+      if (resolve) { pending.delete(msg.id); resolve(msg); }
+    }
+  });
+
+  const rpc = (id, method, params = {}) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`MCP timeout on ${method}`)), 5000);
+    pending.set(id, (msg) => { clearTimeout(timer); resolve(msg); });
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+  });
+
+  try {
+    const init = await rpc(1, 'initialize', { protocolVersion: '2025-03-26', clientInfo: { name: 'test', version: '1' } });
+    assert.equal(init.result.serverInfo.name, 'chappa-core');
+
+    const listed = await rpc(2, 'tools/list');
+    const names = listed.result.tools.map((t) => t.name);
+    assert.deepEqual(names, [
+      'chappa_summon_hologram',
+      'chappa_draw_diagram',
+      'chappa_godseye_plot',
+      'chappa_lookup_email',
+      'chappa_switch_view',
+    ]);
+
+    const diagRes = await rpc(3, 'tools/call', {
+      name: 'chappa_draw_diagram',
+      arguments: { title: 'Kill Chain', diagram: 'graph LR\n A[Phish] --> B[C2]', layout: 'LR' },
+    });
+    assert.equal(diagRes.result.isError, false);
+
+    const plotRes = await rpc(4, 'tools/call', {
+      name: 'chappa_godseye_plot',
+      arguments: {
+        title: 'Tor Node',
+        pins: [{ label: '185.220.101.4', lat: 50.1109, lon: 8.6821, severity: 'high' }],
+        switchView: true,
+      },
+    });
+    assert.equal(plotRes.result.isError, false);
+
+    const polled = pollHudEvents(0);
+    assert.equal(polled.events.length, 2);
+    assert.equal(polled.events[0].media, 'diagram');
+    assert.equal(polled.events[1].type, 'godseye_plot');
+    assert.equal(getGodsEyeState().pins.length, 1);
+  } finally {
+    child.kill('SIGTERM');
+    rmSync(tmpHome, { recursive: true, force: true });
+    if (savedHome === undefined) delete process.env.CHAPPA_HOME;
+    else process.env.CHAPPA_HOME = savedHome;
   }
 });
 

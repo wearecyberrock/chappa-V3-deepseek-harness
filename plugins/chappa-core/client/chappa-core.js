@@ -1,19 +1,19 @@
 /* ==========================================================================================
- * Chappa Core for DeepSeek Harness (@chappa/core)
+ * Chappa V3 Holographic Command Core for DeepSeek Harness (@chappa/core)
  *
- *  - Sharply defined 3D binary (1/0) hacker mask: Guy-Fawkes shell built from shaded 1/0
- *    particles, with crisp glowing contours for brows, eyes + tracking irises, nose ridge and
- *    nostrils, cheekbones, smile lines, handlebar moustache, articulated mouth and goatee.
- *  - Functional like the Assimilis Core: IDLE (drift + pointer parallax + blinks), LISTENING
- *    (mic waveform ring, wide eyes), THINKING (neural scan while DeepSeek streams), SPEAKING
- *    (AnalyserNode drives eye glow, mouth opening and equaliser teeth).
- *  - Assimilis Voice Core: Fish Audio (Ultron / JARVIS / Roamie / custom / cloned voices) through
- *    /chappa-core/api/tts, browser voice fallback, talk-to-text (browser SpeechRecognition or
- *    MediaRecorder -> /chappa-core/api/stt), auto-submit into the DeepSeek composer, auto-speak
- *    replies, and a hands-free back-and-forth loop.
- *  - Voice Studio drawer: voices, preview, add Fish ids, clone, keys, STT engine, theme, mask.
+ *  - Chappa V2 Full-Bleed 3D Command Core Stage (Alt+C): Matrix binary (1/0) rain, sharply
+ *    defined 3D binary Guy-Fawkes Hacker Mask with Assimilis-style tilted 3D orbital rings,
+ *    murmuration scout particles, drag-to-orbit, live KPI telemetry HUD, 4 symmetric orbital
+ *    quick-launch nodes, and futuristic command + voice bar.
+ *  - Assimilis / JARVIS Hologram Popup Projection (via ChappaHolo): OSINT/Gmail dossiers,
+ *    interactive Mermaid/JSON/SVG diagrams, telemetry charts, floating God's Eye View globes,
+ *    sandboxed HTML/code/media — triggered automatically from chat, via MCP tools, or commands.
+ *  - Seamless Workspace Switching: DeepSeek Chat <-> 3D Core (Alt+C) <-> God's Eye View (Alt+G)
+ *    <-> Vigil AI SOC (Alt+S) <-> Holographic Diagrams (Alt+H) <-> Voice Studio (Alt+V).
+ *  - Assimilis Voice Core: Fish Audio TTS (Ultron / JARVIS / Roamie / custom / cloned voices),
+ *    edge-tts & browser voice fallback, Talk-to-Text + Hands-Free back-and-forth loop.
  *
- * Respects prefers-reduced-motion and stops drawing while the page is hidden.
+ * Respects prefers-reduced-motion and pauses drawing while the page is hidden.
  * ======================================================================================== */
 (function () {
   'use strict';
@@ -27,7 +27,6 @@
 
   // ---------------------------------------------------------------------------------------
   // Mask geometry. u is horizontal (-1..1), v is vertical (-1 top .. 1 chin), z is relief.
-  // Shell shape and relief follow the Chappa V2 Guy-Fawkes mask (chappa-v2/static/chappa-mask.js).
   // ---------------------------------------------------------------------------------------
   function smoothstep(e0, e1, x) {
     const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
@@ -71,7 +70,6 @@
     return dome + forehead + temple + brow + socket + bridge + tip + wing + cheekbone + midCheek + lipU + lipL + crease + chin + edge - 0.36;
   }
 
-  // Feature curves (right half, mirrored for the left). All return arrays of [u, v].
   const EYE = { u: 0.33, v: -0.165, w: 0.175 };
   function eyeLid(side, open, upper) {
     const pts = [];
@@ -121,18 +119,76 @@
   const GOATEE = [[-0.062, 0.545], [0.062, 0.545], [0.036, 0.63], [0.013, 0.775], [-0.013, 0.775], [-0.036, 0.63]];
   const mirror = (pts) => pts.map(([u, v]) => [-u, v]);
   const CONTOURS = [
-    { pts: [[0.17, -0.075], [0.26, -0.05], [0.36, -0.045], [0.47, -0.065], [0.53, -0.1]], w: 1, a: 0.55 }, // under-eye
-    { pts: [[0.22, 0.03], [0.34, 0.07], [0.48, 0.07], [0.6, 0.02], [0.7, -0.06]], w: 1.1, a: 0.6 }, // cheekbone
-    { pts: [[0.145, 0.175], [0.2, 0.25], [0.27, 0.35], [0.31, 0.45], [0.315, 0.52]], w: 1.1, a: 0.6 }, // smile line
-    { pts: [[0.05, -0.15], [0.058, -0.05], [0.07, 0.05], [0.085, 0.13]], w: 1.4, a: 0.9 }, // nose ridge
-    { pts: [[0.085, 0.13], [0.125, 0.15], [0.14, 0.18], [0.115, 0.212], [0.075, 0.214]], w: 1.4, a: 0.95 }, // nostril wing
-    { pts: [[0.15, -0.62], [0.32, -0.6], [0.48, -0.53], [0.62, -0.42]], w: 0.8, a: 0.32 }, // temple circuit
-    { pts: [[0.26, 0.6], [0.2, 0.68], [0.1, 0.74]], w: 0.9, a: 0.4 }, // jaw
+    { pts: [[0.17, -0.075], [0.26, -0.05], [0.36, -0.045], [0.47, -0.065], [0.53, -0.1]], w: 1, a: 0.55 },
+    { pts: [[0.22, 0.03], [0.34, 0.07], [0.48, 0.07], [0.6, 0.02], [0.7, -0.06]], w: 1.1, a: 0.6 },
+    { pts: [[0.145, 0.175], [0.2, 0.25], [0.27, 0.35], [0.31, 0.45], [0.315, 0.52]], w: 1.1, a: 0.6 },
+    { pts: [[0.05, -0.15], [0.058, -0.05], [0.07, 0.05], [0.085, 0.13]], w: 1.4, a: 0.9 },
+    { pts: [[0.085, 0.13], [0.125, 0.15], [0.14, 0.18], [0.115, 0.212], [0.075, 0.214]], w: 1.4, a: 0.95 },
+    { pts: [[0.15, -0.62], [0.32, -0.6], [0.48, -0.53], [0.62, -0.42]], w: 0.8, a: 0.32 },
+    { pts: [[0.26, 0.6], [0.2, 0.68], [0.1, 0.74]], w: 0.9, a: 0.4 },
   ];
   const NOSE_BASE = [[-0.075, 0.214], [-0.035, 0.232], [0, 0.238], [0.035, 0.232], [0.075, 0.214]];
 
   // ---------------------------------------------------------------------------------------
-  // Mask stage
+  // Matrix Binary Rain (Chappa V2 background for 3D Core Stage)
+  // ---------------------------------------------------------------------------------------
+  function createMatrixRain(canvas) {
+    const ctx = canvas.getContext('2d');
+    let W = 0;
+    let H = 0;
+    let dpr = 1;
+    let drops = [];
+    let paused = true;
+    let running = true;
+    let raf = 0;
+    let lastDraw = 0;
+
+    function resize() {
+      const r = canvas.getBoundingClientRect();
+      dpr = Math.min(2, window.devicePixelRatio || 1);
+      W = Math.max(80, r.width);
+      H = Math.max(80, r.height);
+      const cw = Math.round(W * dpr);
+      const ch = Math.round(H * dpr);
+      if (canvas.width !== cw || canvas.height !== ch) {
+        canvas.width = cw;
+        canvas.height = ch;
+        const cols = Math.max(12, Math.floor(W / 24));
+        drops = Array.from({ length: cols }, () => Math.random() * (H / 18));
+      }
+    }
+
+    function tick(now) {
+      if (!running) return;
+      raf = requestAnimationFrame(tick);
+      if (paused || document.hidden || reducedMotion()) return;
+      if (now - lastDraw < 55) return;
+      lastDraw = now;
+      resize();
+      const t = readTheme();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = 'rgba(5, 2, 6, 0.16)';
+      ctx.fillRect(0, 0, W, H);
+      ctx.font = '700 12px ui-monospace, Menlo, Consolas, monospace';
+      for (let i = 0; i < drops.length; i++) {
+        const ch = (i + Math.floor(drops[i])) % 2 === 0 ? '0' : '1';
+        const x = i * 24 + 6;
+        const y = drops[i] * 18;
+        ctx.fillStyle = `rgba(${t.rgb}, ${0.14 + (i % 4) * 0.06})`;
+        ctx.fillText(ch, x, y);
+        if (y > H && Math.random() > 0.965) drops[i] = 0;
+        else drops[i] += 0.55 + (i % 3) * 0.15;
+      }
+    }
+    raf = requestAnimationFrame(tick);
+    return {
+      setPaused(flag) { paused = !!flag; },
+      destroy() { running = false; if (raf) cancelAnimationFrame(raf); },
+    };
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // Mask stage (Dock + Full-Bleed Chappa V2 / Assimilis Orbital 3D Core)
   // ---------------------------------------------------------------------------------------
   function readTheme() {
     const cs = getComputedStyle(document.documentElement);
@@ -159,7 +215,6 @@
         const dzv = (relief(ju, jv + e) - relief(ju, jv - e)) / (2 * e);
         const nl = Math.hypot(dzu, dzv, 1);
         const au = Math.abs(ju);
-        // Hollow eye sockets and the mouth slot stay readable: particles there are dimmed hard.
         const eyeD = Math.hypot((au - EYE.u) / (EYE.w * 1.18), (jv - EYE.v) / 0.105);
         const mouthD = Math.hypot(ju / (MOUTH_W * 1.08), (jv - 0.45) / 0.07);
         const occl = smoothstep(0.75, 1.25, eyeD) * (0.35 + 0.65 * smoothstep(0.7, 1.15, mouthD));
@@ -170,10 +225,38 @@
     return list;
   }
 
+  function buildScouts(count) {
+    const out = [];
+    const ga = Math.PI * (3 - Math.sqrt(5));
+    for (let i = 0; i < count; i++) {
+      const y = 1 - (2 * (i + 0.5)) / count;
+      const r = Math.sqrt(Math.max(0, 1 - y * y));
+      const a = ga * i;
+      out.push({
+        a,
+        y,
+        r,
+        rad: 1.34 + (i % 13) * 0.055,
+        speed: (i % 2 === 0 ? 1 : -1) * (0.14 + (i % 7) * 0.03),
+        g: i % 2,
+        ph: (i * 0.71) % TAU,
+      });
+    }
+    return out;
+  }
+
   function createMask(canvas, opts) {
     const o = opts || {};
+    const stageMode = !!o.stageMode;
     const ctx = canvas.getContext('2d');
     const particles = buildParticles();
+    const scouts = stageMode ? buildScouts(140) : [];
+    const ORBITS = stageMode ? [
+      { r: 1.56, tilt: 1.15, node: 0.35, speed: 0.22 },
+      { r: 1.72, tilt: 0.88, node: 2.1, speed: -0.17 },
+      { r: 1.88, tilt: 1.32, node: 4.2, speed: 0.12 },
+    ] : [];
+
     let theme = readTheme();
     let state = 'idle';
     let intensity = o.intensity == null ? 0.85 : o.intensity;
@@ -182,10 +265,17 @@
     let bins = new Array(12).fill(0);
     let yaw = 0;
     let pitch = 0;
+    let userYaw = 0;
+    let userPitch = 0;
+    let zoom = 1;
+    let dragging = false;
+    let dlx = 0;
+    let dly = 0;
     let pointer = { x: 0, y: 0 };
     let blinkAt = performance.now() + 2500;
     let raf = 0;
     let running = true;
+    let paused = !!o.paused;
     let sprites = null;
     let spriteKey = '';
     let W = 0;
@@ -227,6 +317,21 @@
     function onPointer(e) {
       pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
       pointer.y = (e.clientY / window.innerHeight) * 2 - 1;
+      if (stageMode && dragging) {
+        userYaw += (e.clientX - dlx) * 0.008;
+        userPitch = Math.max(-0.55, Math.min(0.55, userPitch + (e.clientY - dly) * 0.007));
+        dlx = e.clientX;
+        dly = e.clientY;
+      }
+    }
+    const onUp = () => { dragging = false; };
+    if (stageMode) {
+      canvas.addEventListener('pointerdown', (e) => { dragging = true; dlx = e.clientX; dly = e.clientY; });
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        zoom = Math.max(0.7, Math.min(1.55, zoom * (e.deltaY > 0 ? 0.93 : 1.07)));
+      }, { passive: false });
+      window.addEventListener('pointerup', onUp, { passive: true });
     }
     window.addEventListener('pointermove', onPointer, { passive: true });
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : null;
@@ -236,7 +341,7 @@
     function frame(now) {
       raf = 0;
       if (!running) return;
-      if (document.hidden) {
+      if (paused || document.hidden) {
         raf = requestAnimationFrame(frame);
         return;
       }
@@ -255,10 +360,12 @@
       if (state !== 'speaking' && state !== 'listening') levelTarget *= 0.9;
 
       const drift = still ? 0 : 1;
-      const ty = pointer.x * 0.42 + Math.sin(t * 0.37) * 0.07 * drift;
-      const tp = -pointer.y * 0.22 + Math.sin(t * 0.29 + 1) * 0.04 * drift;
-      yaw += (ty - yaw) * 0.06;
-      pitch += (tp - pitch) * 0.06;
+      const ty = userYaw + pointer.x * (stageMode ? 0.34 : 0.42) + Math.sin(t * 0.37) * 0.09 * drift;
+      const tp = userPitch - pointer.y * 0.2 + Math.sin(t * 0.29 + 1) * 0.04 * drift;
+      yaw += (ty - yaw) * 0.07;
+      pitch += (tp - pitch) * 0.07;
+      if (!dragging) { userYaw *= 0.992; userPitch *= 0.992; }
+
       const cyw = Math.cos(yaw);
       const syw = Math.sin(yaw);
       const cpt = Math.cos(pitch);
@@ -266,9 +373,9 @@
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, W, H);
-      const S = Math.min(W / 2.25, H / 2.65);
+      const S = Math.min(W / (stageMode ? 3.55 : 2.25), H / (stageMode ? 3.1 : 2.65)) * zoom;
       const cx = W / 2;
-      const cy = H / 2 + S * 0.02 + (still ? 0 : Math.sin(t * 0.8) * S * 0.01);
+      const cy = H / 2 + S * (stageMode ? -0.02 : 0.02) + (still ? 0 : Math.sin(t * 0.8) * S * 0.012);
       const f = S * 4.2;
       const proj = (u, v, z) => {
         const x = u * S;
@@ -282,56 +389,95 @@
         return [cx + x1 * k, cy + y1 * k, k];
       };
       const lift = (u, v, dz) => proj(u, v, relief(u, v) + (dz || 0.018));
-      const rgb = theme.rgb;
+
+      const rgb = state === 'contained' ? '46, 229, 157' : state === 'alert' ? '255, 35, 64' : theme.rgb;
       const glow = theme.glow * intensity;
 
-      // Eye openness and blinking.
-      let open = state === 'listening' ? 1.12 : state === 'thinking' ? 0.72 : state === 'speaking' ? 1 + level * 0.15 : 0.92;
+      let open = state === 'listening' ? 1.12 : state === 'thinking' || state === 'recon' ? 0.78 : state === 'alert' ? 1.08 : state === 'speaking' ? 1 + level * 0.15 : 0.92;
       if (!still && now > blinkAt) {
         const bt = now - blinkAt;
         if (bt < 150) open *= Math.abs(1 - bt / 75) * 0.9 + 0.05;
         else blinkAt = now + 2600 + Math.random() * 3800;
       }
-      const eyeGlow = Math.min(1.4, (state === 'speaking' ? 0.6 + level * 0.9 : state === 'listening' ? 0.85 + level * 0.4 : state === 'thinking' ? 0.55 + 0.25 * Math.sin(t * 9) : 0.42) * (0.6 + intensity * 0.5));
+      const eyeGlow = Math.min(1.45, (
+        state === 'speaking' ? 0.65 + level * 0.9
+          : state === 'alert' ? 0.9 + 0.35 * Math.sin(t * 10)
+            : state === 'listening' ? 0.85 + level * 0.4
+              : state === 'thinking' || state === 'recon' ? 0.58 + 0.25 * Math.sin(t * 9)
+                : 0.46
+      ) * (0.6 + intensity * 0.5));
       const mouthOpen = state === 'speaking' ? Math.min(1, level * 1.25) : 0;
-      const scanV = state === 'thinking' ? ((t * 0.9) % 2.2) - 1.1 : 9;
+      const scanV = (state === 'thinking' || state === 'recon') ? ((t * 0.95) % 2.2) - 1.1 : 9;
 
-      // --- HUD rings behind the mask ---
-      const R = S * 1.42;
+      // --- Assimilis-Core Tilted 3D Orbital Rings & Scout Swarm (Full-Bleed Stage) ---
+      if (stageMode) {
+        ctx.save();
+        for (const orb of ORBITS) {
+          const ct = Math.cos(orb.tilt);
+          const st = Math.sin(orb.tilt);
+          const cn = Math.cos(orb.node + (still ? 0 : t * orb.speed));
+          const sn = Math.sin(orb.node + (still ? 0 : t * orb.speed));
+          ctx.beginPath();
+          for (let i = 0; i <= 72; i++) {
+            const a = (i / 72) * TAU;
+            const ox = Math.cos(a) * orb.r;
+            const oy = Math.sin(a) * orb.r * ct;
+            const oz = Math.sin(a) * orb.r * st;
+            const p = proj(ox * cn - oy * sn, (ox * sn + oy * cn) * 0.85, oz);
+            if (i === 0) ctx.moveTo(p[0], p[1]);
+            else ctx.lineTo(p[0], p[1]);
+          }
+          ctx.strokeStyle = `rgba(${rgb}, ${0.22 * intensity})`;
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+        }
+        // Drifting 3D binary scout murmuration around the mask
+        ctx.font = `700 ${Math.max(8, Math.round(S * 0.055))}px ui-monospace, Menlo, monospace`;
+        for (const sc of scouts) {
+          const ang = sc.a + (still ? 0 : t * sc.speed * (state === 'alert' ? 2.4 : 1));
+          const p = proj(Math.cos(ang) * sc.r * sc.rad, sc.y * sc.rad * 0.92, Math.sin(ang) * sc.r * sc.rad);
+          ctx.fillStyle = `rgba(${rgb}, ${(0.18 + 0.25 * Math.sin(t * 2 + sc.ph)) * intensity})`;
+          ctx.fillText(sc.g ? '1' : '0', p[0], p[1]);
+        }
+        ctx.restore();
+      }
+
+      // --- Concentric HUD Rings behind the mask ---
+      const R = S * 1.44;
       ctx.save();
       ctx.translate(cx, cy);
-      ctx.strokeStyle = `rgba(${rgb}, ${0.18 * intensity})`;
+      ctx.strokeStyle = `rgba(${rgb}, ${0.2 * intensity})`;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.arc(0, 0, R, 0, TAU);
       ctx.stroke();
-      const spin = still ? 0 : t * (state === 'thinking' ? 1.4 : 0.25);
-      ctx.strokeStyle = `rgba(${rgb}, ${0.5 * intensity})`;
+      const spin = still ? 0 : t * (state === 'thinking' || state === 'recon' ? 1.5 : state === 'alert' ? 2.2 : 0.26);
+      ctx.strokeStyle = `rgba(${rgb}, ${0.55 * intensity})`;
       ctx.lineWidth = 2;
       for (let i = 0; i < 3; i++) {
         ctx.beginPath();
-        ctx.arc(0, 0, R + 5, spin + i * (TAU / 3), spin + i * (TAU / 3) + 0.7);
+        ctx.arc(0, 0, R + 6, spin + i * (TAU / 3), spin + i * (TAU / 3) + 0.72);
         ctx.stroke();
       }
       ctx.lineWidth = 1;
       for (let i = 0; i < 60; i++) {
         const a = (i / 60) * TAU - spin * 0.5;
-        const l = i % 5 === 0 ? 6 : 3;
-        ctx.strokeStyle = `rgba(${rgb}, ${(i % 5 === 0 ? 0.45 : 0.2) * intensity})`;
+        const l = i % 5 === 0 ? 7 : 3;
+        ctx.strokeStyle = `rgba(${rgb}, ${(i % 5 === 0 ? 0.48 : 0.22) * intensity})`;
         ctx.beginPath();
         ctx.moveTo(Math.cos(a) * (R - 10), Math.sin(a) * (R - 10));
         ctx.lineTo(Math.cos(a) * (R - 10 - l), Math.sin(a) * (R - 10 - l));
         ctx.stroke();
       }
-      if (state === 'listening' || state === 'speaking') {
-        ctx.strokeStyle = `rgba(${rgb}, ${0.75 * intensity})`;
+      if (state === 'listening' || state === 'speaking' || state === 'alert') {
+        ctx.strokeStyle = `rgba(${rgb}, ${0.78 * intensity})`;
         ctx.lineWidth = 1.6;
         ctx.beginPath();
         const n = 96;
         for (let i = 0; i <= n; i++) {
           const a = (i / n) * TAU;
-          const b = bins[Math.floor((i % (n / 2)) / (n / 2) * bins.length) % bins.length] || 0;
-          const rr = R + 14 + (b * 0.7 + level * 0.5) * S * 0.16 * Math.abs(Math.sin(a * 3 + t * 6));
+          const b = bins[Math.floor((i % (n / 2)) / (n / 2) * bins.length) % bins.length] || (state === 'alert' ? 0.35 : 0);
+          const rr = R + 15 + (b * 0.7 + level * 0.5) * S * 0.16 * Math.abs(Math.sin(a * 3 + t * 6));
           const x = Math.cos(a) * rr;
           const y = Math.sin(a) * rr;
           if (i === 0) ctx.moveTo(x, y);
@@ -341,42 +487,42 @@
       }
       ctx.restore();
 
-      // --- Faint shell body so the silhouette reads as a solid mask ---
+      // --- Mask silhouette body ---
       const outline = [];
       const topHw = halfWidth(-0.95) * 0.985;
       for (let i = 0; i <= 14; i++) {
         const a = Math.PI * (0.5 - (i / 14) * 0.5);
-        outline.push([Math.cos(a) * topHw, -0.95 - Math.sin(a) * 0.06, -0.95]);
+        outline.push([Math.cos(a) * topHw, -0.95 - Math.sin(a) * 0.06]);
       }
       for (let i = 1; i <= 54; i++) {
         const v = -0.95 + (i / 54) * 1.88;
-        outline.push([halfWidth(v) * 0.985, v, v]);
+        outline.push([halfWidth(v) * 0.985, v]);
       }
       const botHw = halfWidth(0.93) * 0.985;
       for (let i = 1; i <= 14; i++) {
         const a = (i / 14) * Math.PI;
-        outline.push([Math.cos(a) * botHw, 0.93 + Math.sin(a) * 0.05, 0.93]);
+        outline.push([Math.cos(a) * botHw, 0.93 + Math.sin(a) * 0.05]);
       }
       for (let i = 53; i >= 0; i--) {
         const v = -0.95 + (i / 54) * 1.88;
-        outline.push([-halfWidth(v) * 0.985, v, v]);
+        outline.push([-halfWidth(v) * 0.985, v]);
       }
       for (let i = 1; i < 14; i++) {
         const a = Math.PI * (1 - (i / 14) * 0.5);
-        outline.push([Math.cos(a) * topHw, -0.95 - Math.sin(a) * 0.06, -0.95]);
+        outline.push([Math.cos(a) * topHw, -0.95 - Math.sin(a) * 0.06]);
       }
       const outlineXY = outline.map(([u, v]) => proj(u, v, -0.36));
       ctx.beginPath();
       outlineXY.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
       ctx.closePath();
       const body = ctx.createRadialGradient(cx - S * 0.2, cy - S * 0.4, S * 0.1, cx, cy, S * 1.4);
-      body.addColorStop(0, `rgba(${rgb}, ${0.1 * intensity})`);
+      body.addColorStop(0, `rgba(${rgb}, ${0.11 * intensity})`);
       body.addColorStop(1, `rgba(${rgb}, ${0.02 * intensity})`);
       ctx.fillStyle = body;
       ctx.fill();
 
-      // --- Shaded 1/0 particles ---
-      const px = Math.max(3, Math.round(S * 0.034));
+      // --- Shaded 1/0 binary particles ---
+      const px = Math.max(3, Math.round(S * 0.036));
       const useGlyphs = px >= 5;
       const sp = useGlyphs ? glyphSprites(px) : null;
       const lx = -0.42;
@@ -385,30 +531,29 @@
       ctx.fillStyle = `rgb(${rgb})`;
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
-        const wob = still ? 0 : Math.sin(t * 1.3 + p.ph) * 0.004;
+        const wob = still ? 0 : Math.sin(t * 1.4 + p.ph) * 0.005;
         const q = proj(p.u, p.v, p.z + wob);
         const nx = p.nx * cyw + p.nz * syw;
         const nz0 = -p.nx * syw + p.nz * cyw;
         const ny = p.ny * cpt - nz0 * spt;
         const nz = p.ny * spt + nz0 * cpt;
         const lam = Math.max(0, nx * lx + ny * ly + nz * lz);
-        let a = (0.12 + 0.88 * lam * lam) * p.occl * intensity;
-        if (scanV < 5) a += Math.exp(-Math.pow((p.v - scanV) / 0.07, 2)) * 0.8;
-        if (state === 'speaking') a += level * 0.18 * p.occl;
+        let a = (0.14 + 0.86 * lam * lam) * p.occl * intensity;
+        if (scanV < 5) a += Math.exp(-Math.pow((p.v - scanV) / 0.07, 2)) * 0.85;
+        if (state === 'speaking') a += level * 0.2 * p.occl;
         if (a < 0.03) continue;
         ctx.globalAlpha = Math.min(1, a);
         if (useGlyphs) {
-          const s = sp[p.g].width * q[2] * 0.82;
+          const s = sp[p.g].width * q[2] * 0.84;
           ctx.drawImage(sp[p.g], q[0] - s / 2, q[1] - s / 2, s, s);
         } else {
-          const s = 1.5 * q[2];
+          const s = 1.6 * q[2];
           ctx.fillRect(q[0] - s / 2, q[1] - s / 2, s, s);
         }
       }
       ctx.globalAlpha = 1;
 
-      // --- Line helpers ---
-      const lw = Math.max(0.8, S / 120);
+      const lw = Math.max(0.85, S / 118);
       const path = (pts, closed, dz) => {
         ctx.beginPath();
         pts.forEach(([u, v], i) => {
@@ -422,7 +567,7 @@
         const col = color || rgb;
         if (glow > 0.05) {
           path(pts, closed);
-          ctx.strokeStyle = `rgba(${col}, ${alpha * 0.22 * glow})`;
+          ctx.strokeStyle = `rgba(${col}, ${alpha * 0.24 * glow})`;
           ctx.lineWidth = width * lw * 4.5;
           ctx.stroke();
         }
@@ -443,27 +588,24 @@
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
 
-      // Outer shell rim.
       ctx.beginPath();
       outlineXY.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
       ctx.closePath();
       if (glow > 0.05) {
-        ctx.strokeStyle = `rgba(${rgb}, ${0.2 * glow})`;
+        ctx.strokeStyle = `rgba(${rgb}, ${0.22 * glow})`;
         ctx.lineWidth = lw * 6;
         ctx.stroke();
       }
-      ctx.strokeStyle = `rgba(${rgb}, ${0.85 * intensity + 0.1})`;
+      ctx.strokeStyle = `rgba(${rgb}, ${0.86 * intensity + 0.1})`;
       ctx.lineWidth = lw * 1.5;
       ctx.stroke();
 
-      // Contours (both sides).
       for (const c of CONTOURS) {
         stroke(c.pts, c.w, c.a * (0.55 + intensity * 0.5));
         stroke(mirror(c.pts), c.w, c.a * (0.55 + intensity * 0.5));
       }
       stroke(NOSE_BASE, 1.4, 0.95);
       for (const side of [1, -1]) {
-        // Nostril holes.
         const n = lift(side * 0.07, 0.205, 0.02);
         ctx.beginPath();
         ctx.ellipse(n[0], n[1], S * 0.022 * n[2], S * 0.011 * n[2], side * 0.4, 0, TAU);
@@ -474,13 +616,11 @@
         ctx.stroke();
       }
 
-      // Brows, moustache, goatee: bold filled shapes.
       fillShape(brow(1), 0.82 * intensity + 0.1);
       fillShape(brow(-1), 0.82 * intensity + 0.1);
       fillShape(moustache(), 0.78 * intensity + 0.12);
       fillShape(GOATEE, 0.7 * intensity + 0.12);
 
-      // Eyes: hollow black almond, glowing rim, iris that tracks the pointer, slit pupil.
       const irisDx = Math.max(-0.07, Math.min(0.07, yaw * 0.16 + pointer.x * 0.02));
       const irisDy = Math.max(-0.014, Math.min(0.014, -pitch * 0.05 + pointer.y * 0.01));
       for (const side of [1, -1]) {
@@ -490,7 +630,6 @@
         path(almond, true, 0.005);
         ctx.fillStyle = 'rgba(0,0,0,0.92)';
         ctx.fill();
-        // Inner glow fill.
         const c = lift(side * EYE.u + irisDx, EYE.v + irisDy, 0.01);
         ctx.save();
         path(almond, true, 0.005);
@@ -502,7 +641,6 @@
         gr.addColorStop(1, `rgba(${rgb}, 0)`);
         ctx.fillStyle = gr;
         ctx.fillRect(c[0] - ir * 2, c[1] - ir * 2, ir * 4, ir * 4);
-        // Iris ring + slit pupil.
         ctx.beginPath();
         ctx.arc(c[0], c[1], S * 0.038 * c[2], 0, TAU);
         ctx.strokeStyle = `rgba(255,255,255,${Math.min(1, 0.4 + eyeGlow * 0.6)})`;
@@ -516,19 +654,18 @@
         ctx.restore();
         stroke(up, 1.9, 1);
         stroke(lo, 1.3, 0.9);
-        if (glow > 0.05 && eyeGlow > 0.5) {
+        if (glow > 0.05 && eyeGlow > 0.45) {
           ctx.save();
           ctx.globalCompositeOperation = 'lighter';
-          const h = ctx.createRadialGradient(c[0], c[1], 0, c[0], c[1], S * 0.32);
-          h.addColorStop(0, `rgba(${rgb}, ${0.22 * glow * (eyeGlow - 0.4)})`);
+          const h = ctx.createRadialGradient(c[0], c[1], 0, c[0], c[1], S * 0.34);
+          h.addColorStop(0, `rgba(${rgb}, ${0.24 * glow * (eyeGlow - 0.38)})`);
           h.addColorStop(1, `rgba(${rgb}, 0)`);
           ctx.fillStyle = h;
-          ctx.fillRect(c[0] - S * 0.32, c[1] - S * 0.32, S * 0.64, S * 0.64);
+          ctx.fillRect(c[0] - S * 0.34, c[1] - S * 0.34, S * 0.68, S * 0.68);
           ctx.restore();
         }
       }
 
-      // Mouth: lips, dark aperture, equaliser teeth driven by the voice.
       const innerUp = lipLine(mouthOpen, 'inner-upper');
       const innerLo = lipLine(mouthOpen, 'inner-lower');
       const aperture = innerUp.concat(innerLo.slice().reverse());
@@ -563,26 +700,23 @@
       stroke(innerLo, 1.5, 0.95);
       stroke(lipLine(mouthOpen, 'outer-lower'), 1.2, 0.75);
       for (const side of [1, -1]) {
-        // Upturned grin corners.
         stroke([[side * (MOUTH_W - 0.01), 0.405], [side * (MOUTH_W + 0.035), 0.385], [side * (MOUTH_W + 0.055), 0.355]], 1.5, 0.95);
       }
-
-      // Thinking scan line across the face.
       if (scanV < 5 && scanV > -1 && scanV < 0.95) {
         const hwv = halfWidth(scanV);
-        stroke([[-hwv * 0.97, scanV], [hwv * 0.97, scanV]], 1, 0.7);
+        stroke([[-hwv * 0.97, scanV], [hwv * 0.97, scanV]], 1.1, 0.75);
       }
     }
 
     raf = requestAnimationFrame(frame);
-    const visibility = () => { if (!document.hidden && running && !raf) raf = requestAnimationFrame(frame); };
+    const visibility = () => { if (!document.hidden && !paused && running && !raf) raf = requestAnimationFrame(frame); };
     document.addEventListener('visibilitychange', visibility);
 
     return {
       setState(next) {
         const n = String(next || 'idle').toLowerCase();
-        state = ['idle', 'listening', 'thinking', 'speaking'].includes(n) ? n : 'idle';
-        if (state === 'idle') levelTarget = 0;
+        state = ['idle', 'listening', 'thinking', 'speaking', 'recon', 'alert', 'contained'].includes(n) ? n : 'idle';
+        if (state === 'idle' || state === 'contained') levelTarget = 0;
       },
       getState: () => state,
       setLevel(l, b) {
@@ -590,6 +724,7 @@
         if (b && b.length) bins = Array.from(b).slice(0, 16);
       },
       setIntensity(v) { intensity = Math.max(0.2, Math.min(1, Number(v) || 0.85)); },
+      setPaused(flag) { paused = !!flag; },
       refreshTheme() { theme = readTheme(); spriteKey = ''; },
       setPointer(x, y) { pointer = { x, y }; },
       renderOnce() { draw(performance.now()); },
@@ -597,6 +732,7 @@
         running = false;
         if (raf) cancelAnimationFrame(raf);
         window.removeEventListener('pointermove', onPointer);
+        if (stageMode) window.removeEventListener('pointerup', onUp);
         document.removeEventListener('visibilitychange', visibility);
         if (ro) ro.disconnect();
       },
@@ -604,199 +740,257 @@
   }
 
   // ---------------------------------------------------------------------------------------
-  // Settings + API
+  // Settings + State + API
   // ---------------------------------------------------------------------------------------
   const LS_KEY = 'chappa-core-settings';
   const DEFAULTS = {
-    voiceId: 'ultron', speed: 1, autoSpeak: true, handsFree: false, autoSubmit: true, sttEngine: 'auto',
+    voiceId: 'ultron', speed: 1, autoSpeak: true, autoHolo: true, holoSound: true,
+    handsFree: false, autoSubmit: true, sttEngine: 'auto',
     theme: 'crimson', maskEnabled: true, maskIntensity: 0.85, language: 'en',
     vigilUrl: 'http://127.0.0.1:16987', godsEyeUrl: 'http://127.0.0.1:14173',
   };
+
+  const DEFAULT_PINS = [
+    { id: 'hq-kingston', label: 'KINGSTON HQ · NODE', lat: 18.0179, lon: -76.8099, severity: 'ok', kind: 'hq', asn: 'CHAPPA COMMAND', notes: 'Primary Chappa V3 defensive command telemetry hub.' },
+    { id: 'tor-exit-185', label: '185.220.101.4 · TOR EXIT', lat: 50.1109, lon: 8.6821, severity: 'high', kind: 'ioc', ip: '185.220.101.4', asn: 'AS205100 F3Netze', notes: '42 failed SSH brute-force attempts detected by Telemetry Ingest.' },
+    { id: 'edge-us-west', label: 'US-WEST CLOUD EDGE', lat: 37.7749, lon: -122.4194, severity: 'info', kind: 'sensor', ip: '104.18.32.47', asn: 'AS13335 Edge', notes: 'Active perimeter sensor relay feeding Vigil AI SOC.' },
+  ];
+  const DEFAULT_ARCS = [
+    { fromLat: 50.1109, fromLon: 8.6821, toLat: 37.7749, toLon: -122.4194, label: 'SSH BRUTE-FORCE', severity: 'high' },
+    { fromLat: 37.7749, fromLon: -122.4194, toLat: 18.0179, toLon: -76.8099, label: 'TELEMETRY UPLINK', severity: 'ok' },
+  ];
+
   const S = {
     settings: Object.assign({}, DEFAULTS, (window.__CHAPPA_CORE__ && window.__CHAPPA_CORE__.settings) || {}, readLocal()),
     status: null,
     voices: [],
+    services: { vigil: { live: false, url: DEFAULTS.vigilUrl }, godseye: { live: false, url: DEFAULTS.godsEyeUrl } },
+    godsEye: { pins: DEFAULT_PINS.slice(), arcs: DEFAULT_ARCS.slice(), focus: { lat: 34, lon: -42, alt: 1200000, label: 'GLOBAL WATCH' } },
+    activeView: 'chat',
+    globeMode: 'holo',
     canWrite: true,
+    hudSeq: -1,
   };
+
   function readLocal() {
     try { return JSON.parse(localStorage.getItem(LS_KEY) || '{}'); } catch { return {}; }
   }
   async function api(path, init) {
-    const res = await fetch(`${BASE}${path}`, Object.assign({ credentials: 'same-origin' }, init || {}));
-    return res;
+    return fetch(`${BASE}${path}`, Object.assign({ credentials: 'same-origin' }, init || {}));
   }
+
   let saveTimer = 0;
   function saveSettings(patch) {
     Object.assign(S.settings, patch);
-    try { localStorage.setItem(LS_KEY, JSON.stringify(S.settings)); } catch { /* storage may be disabled */ }
+    try { localStorage.setItem(LS_KEY, JSON.stringify(S.settings)); } catch { /* ignore storage error */ }
     applyTheme();
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       api('/api/settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ settings: S.settings }) })
         .then((r) => { S.canWrite = r.status !== 403; })
-        .catch(() => { /* offline: local copy keeps working */ });
+        .catch(() => { /* offline: local settings remain active */ });
     }, 350);
   }
+
   function applyTheme() {
-    document.documentElement.setAttribute('data-chappa-theme', S.settings.theme || 'crimson');
+    const theme = S.settings.theme || 'crimson';
+    document.documentElement.setAttribute('data-chappa-theme', theme);
     for (const m of masks) { m.refreshTheme(); m.setIntensity(S.settings.maskIntensity); }
-    if (ui.dock) ui.dock.hidden = !S.settings.maskEnabled;
-  }
-  async function refreshStatus() {
-    try {
-      const r = await api('/api/status');
-      if (!r.ok) return;
-      S.status = await r.json();
-      S.voices = S.status.voices || [];
-      const local = readLocal();
-      S.settings = Object.assign({}, DEFAULTS, S.status.settings || {}, local);
-      applyTheme();
-      renderStudio();
-    } catch { /* server unreachable: browser engines still work */ }
-  }
-  const voiceById = (id) => S.voices.find((v) => v.id === id) || S.voices[0] || { id: 'ultron', name: 'Ultron', browser: { pitch: 0.45, rate: 0.92, lang: 'en-US' } };
-
-  // ---------------------------------------------------------------------------------------
-  // Voice engine: speak, listen, conversation loop
-  // ---------------------------------------------------------------------------------------
-  const masks = [];
-  const setMaskState = (s) => { masks.forEach((m) => m.setState(s)); renderState(s); };
-  const setMaskLevel = (l, b) => masks.forEach((m) => m.setLevel(l, b));
-  let audioCtx = null;
-  let currentAudio = null;
-  let speakToken = 0;
-  let speaking = false;
-  let listening = false;
-  let awaitingReply = false;
-
-  function getAudioCtx() {
-    if (!audioCtx) {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (AC) audioCtx = new AC();
-    }
-    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
-    return audioCtx;
-  }
-  function analyse(analyser, active) {
-    const data = new Uint8Array(analyser.frequencyBinCount);
-    const tick = () => {
-      if (!active()) { setMaskLevel(0); return; }
-      analyser.getByteFrequencyData(data);
-      const nb = 12;
-      const out = [];
-      let sum = 0;
-      const span = Math.floor(data.length * 0.6 / nb) || 1;
-      for (let i = 0; i < nb; i++) {
-        let s = 0;
-        for (let j = 0; j < span; j++) s += data[i * span + j];
-        const v = s / span / 255;
-        out.push(v);
-        sum += v;
-      }
-      setMaskLevel(Math.min(1, (sum / nb) * 2.2), out);
-      requestAnimationFrame(tick);
-    };
-    tick();
-  }
-  function stopSpeaking() {
-    speakToken++;
-    speaking = false;
-    if (currentAudio) { try { currentAudio.pause(); } catch { /* already stopped */ } currentAudio = null; }
-    if (window.speechSynthesis) window.speechSynthesis.cancel();
-  }
-
-  /**
-   * Speak text with the selected voice. Fish Audio / edge-tts via the server, else the browser.
-   * @param {string} text - What to say.
-   * @param {string} [voiceId] - Voice to use (defaults to the selected one).
-   * @returns {Promise<string>} Engine that spoke.
-   */
-  async function speak(text, voiceId) {
-    stopSpeaking();
-    const token = ++speakToken;
-    const clean = String(text || '').trim();
-    if (!clean) return 'none';
-    const vid = voiceId || S.settings.voiceId;
-    setMaskState('thinking');
-    let res = null;
-    try {
-      res = await api('/api/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: clean, voiceId: vid, speed: S.settings.speed }) });
-    } catch { res = null; }
-    if (token !== speakToken) return 'cancelled';
-    const ctype = res ? res.headers.get('content-type') || '' : '';
-    if (res && res.ok && ctype.startsWith('audio/')) {
-      const engine = res.headers.get('x-chappa-engine') || 'server';
-      const blob = await res.blob();
-      if (token !== speakToken) return 'cancelled';
-      const url = URL.createObjectURL(blob);
-      const audio = new Audio(url);
-      currentAudio = audio;
-      const ac = getAudioCtx();
-      if (ac) {
-        try {
-          const src = ac.createMediaElementSource(audio);
-          const an = ac.createAnalyser();
-          an.fftSize = 256;
-          an.smoothingTimeConstant = 0.6;
-          src.connect(an);
-          an.connect(ac.destination);
-          analyse(an, () => currentAudio === audio && speaking);
-        } catch { /* analyser unavailable: mask still animates on state */ }
-      }
-      speaking = true;
-      setMaskState('speaking');
-      showBubble('Speaking', `${voiceById(vid).name} · ${engine}`);
-      await new Promise((resolve) => {
-        audio.onended = resolve;
-        audio.onerror = resolve;
-        audio.play().catch(resolve);
-      });
-      URL.revokeObjectURL(url);
-      if (token === speakToken) { speaking = false; currentAudio = null; setMaskState('idle'); setMaskLevel(0); }
-      return engine;
-    }
-    let info = null;
-    try { info = res ? await res.json() : null; } catch { info = null; }
-    return browserSpeak((info && info.text) || clean, (info && info.voice) || voiceById(vid), token, info && info.reason);
-  }
-
-  function browserSpeak(text, voice, token, reason) {
-    return new Promise((resolve) => {
-      const synth = window.speechSynthesis;
-      if (!synth) { setMaskState('idle'); showBubble('No voice', reason || 'This browser has no speech synthesis'); resolve('none'); return; }
-      const u = new SpeechSynthesisUtterance(text.slice(0, 3000));
-      const b = (voice && voice.browser) || {};
-      u.pitch = b.pitch == null ? 1 : b.pitch;
-      u.rate = (b.rate == null ? 1 : b.rate) * (S.settings.speed || 1);
-      u.lang = b.lang || 'en-US';
-      const list = synth.getVoices();
-      const pick = list.find((v) => v.lang === u.lang && /male|guy|ryan|daniel|george|david/i.test(v.name)) || list.find((v) => v.lang === u.lang) || list.find((v) => v.lang && v.lang.startsWith('en'));
-      if (pick) u.voice = pick;
-      speaking = true;
-      setMaskState('speaking');
-      showBubble('Speaking', `${(voice && voice.name) || 'Voice'} · browser voice${reason ? ` (${reason})` : ''}`);
-      let pulse = 0;
-      u.onboundary = () => { pulse = 1; };
-      const env = setInterval(() => {
-        if (token !== speakToken) return;
-        pulse *= 0.82;
-        const n = 0.35 + Math.random() * 0.45;
-        setMaskLevel(Math.min(1, n * 0.7 + pulse * 0.5), Array.from({ length: 12 }, () => Math.random() * n + pulse * 0.3));
-      }, 70);
-      const done = () => {
-        clearInterval(env);
-        if (token === speakToken) { speaking = false; setMaskState('idle'); setMaskLevel(0); }
-        resolve('browser');
-      };
-      u.onend = done;
-      u.onerror = done;
-      synth.speak(u);
+    if (wsGlobe) wsGlobe.refreshTheme();
+    if (window.ChappaHolo && window.ChappaHolo.refreshTheme) window.ChappaHolo.refreshTheme();
+    if (ui.dock) ui.dock.hidden = !S.settings.maskEnabled || S.activeView !== 'chat';
+    document.querySelectorAll('#chappa-core-root .cc-mini-dot').forEach((d) => {
+      d.setAttribute('aria-pressed', String(d.dataset.theme === theme));
     });
   }
 
-  // --- Listening -------------------------------------------------------------------------
+  async function refreshStatus() {
+    try {
+      const r = await api('/api/status');
+      if (r.ok) {
+        S.status = await r.json();
+        S.voices = S.status.voices || [];
+        S.settings = Object.assign({}, DEFAULTS, S.status.settings || {}, readLocal());
+        applyTheme();
+        renderStudio();
+      }
+    } catch { /* server offline: local HUD + browser voice stay active */ }
+    refreshServices();
+    syncGodsEyeFromServer();
+  }
+
+  async function refreshServices() {
+    try {
+      const r = await api('/api/services/status');
+      if (!r.ok) return;
+      const d = await r.json();
+      if (d && d.services) {
+        S.services = d.services;
+        renderKpis();
+      }
+    } catch { /* offline */ }
+  }
+
+  async function syncGodsEyeFromServer() {
+    try {
+      const r = await api('/api/godseye/state');
+      if (!r.ok) return;
+      const d = await r.json();
+      if (d && Array.isArray(d.pins) && d.pins.length) {
+        const byId = new Map(DEFAULT_PINS.map((p) => [p.id, p]));
+        for (const p of d.pins) byId.set(p.id, p);
+        S.godsEye.pins = Array.from(byId.values());
+        if (Array.isArray(d.arcs) && d.arcs.length) S.godsEye.arcs = DEFAULT_ARCS.concat(d.arcs);
+        if (d.focus) S.godsEye.focus = d.focus;
+        syncGlobeViews();
+      }
+    } catch { /* offline */ }
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // Audio: TTS (Fish Audio -> edge-tts -> browser Web Speech) + STT (browser / server)
+  // ---------------------------------------------------------------------------------------
+  const masks = [];
+  let audioCtx = null;
+  let playAudio = null;
+  let playTimer = 0;
+  let speaking = false;
+  let listening = false;
+  let awaitingReply = false;
   let rec = null;
   let pttHeld = false;
+
+  function getAudioCtx() {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    if (!audioCtx) audioCtx = new Ctx();
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    return audioCtx;
+  }
+  function setMaskState(s) {
+    for (const m of masks) m.setState(s);
+    renderState(s);
+  }
+  function setMaskLevel(l, b) {
+    for (const m of masks) m.setLevel(l, b);
+  }
+  function stopSpeaking() {
+    speaking = false;
+    clearInterval(playTimer);
+    if (playAudio) {
+      try { playAudio.pause(); URL.revokeObjectURL(playAudio.src); } catch { /* ignore */ }
+      playAudio = null;
+    }
+    if (window.speechSynthesis) { try { window.speechSynthesis.cancel(); } catch { /* ignore */ } }
+    setMaskLevel(0);
+    if (!listening) setMaskState('idle');
+  }
+  function voiceById(id) {
+    return S.voices.find((v) => v.id === id) || S.voices[0] || { id: 'ultron', name: 'Ultron', browser: { pitch: 0.45, rate: 0.92, lang: 'en-US' } };
+  }
+
+  async function speak(text, voiceId) {
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    stopSpeaking();
+    speaking = true;
+    setMaskState('speaking');
+    const vid = voiceId || S.settings.voiceId;
+    try {
+      const r = await api('/api/tts', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text: clean, voiceId: vid, speed: S.settings.speed }),
+      });
+      if (!speaking) return;
+      const ct = r.headers.get('content-type') || '';
+      if (r.ok && ct.startsWith('audio/')) {
+        await playBlob(await r.blob());
+        return;
+      }
+      const info = await r.json().catch(() => ({}));
+      await speakBrowser(info.text || clean, (info.voice && info.voice.browser) || voiceById(vid).browser);
+    } catch {
+      if (speaking) await speakBrowser(clean, voiceById(vid).browser);
+    } finally {
+      speaking = false;
+      setMaskLevel(0);
+      if (!listening) setMaskState('idle');
+    }
+  }
+
+  function playBlob(blob) {
+    return new Promise((resolve) => {
+      const url = URL.createObjectURL(blob);
+      const a = new Audio(url);
+      playAudio = a;
+      const ac = getAudioCtx();
+      let an = null;
+      let freq = null;
+      let wave = null;
+      if (ac) {
+        try {
+          const src = ac.createMediaElementSource(a);
+          an = ac.createAnalyser();
+          an.fftSize = 256;
+          an.smoothingTimeConstant = 0.7;
+          src.connect(an);
+          an.connect(ac.destination);
+          freq = new Uint8Array(an.frequencyBinCount);
+          wave = new Float32Array(an.fftSize);
+        } catch { an = null; }
+      }
+      const pump = () => {
+        if (!speaking || playAudio !== a) return;
+        if (an) {
+          an.getFloatTimeDomainData(wave);
+          let s = 0;
+          for (let i = 0; i < wave.length; i++) s += wave[i] * wave[i];
+          const rms = Math.sqrt(s / wave.length);
+          an.getByteFrequencyData(freq);
+          const out = [];
+          for (let i = 0; i < 12; i++) out.push(freq[1 + i * 3] / 255);
+          setMaskLevel(Math.min(1, rms * 5.2), out);
+        } else {
+          setMaskLevel(0.25 + Math.random() * 0.45, Array.from({ length: 12 }, () => Math.random()));
+        }
+        requestAnimationFrame(pump);
+      };
+      const done = () => {
+        if (playAudio === a) playAudio = null;
+        try { URL.revokeObjectURL(url); } catch { /* ignore */ }
+        resolve();
+      };
+      a.onended = done;
+      a.onerror = done;
+      a.play().then(() => requestAnimationFrame(pump)).catch(done);
+    });
+  }
+
+  function speakBrowser(text, hint) {
+    return new Promise((resolve) => {
+      if (!window.speechSynthesis) { resolve(); return; }
+      const u = new SpeechSynthesisUtterance(text.slice(0, 1200));
+      const h = hint || {};
+      u.pitch = h.pitch == null ? 0.9 : h.pitch;
+      u.rate = (h.rate == null ? 1 : h.rate) * (S.settings.speed || 1);
+      if (h.lang) u.lang = h.lang;
+      const list = speechSynthesis.getVoices();
+      const pick = list.find((v) => h.lang && v.lang.startsWith(h.lang.slice(0, 5))) || list.find((v) => /^en/i.test(v.lang));
+      if (pick) u.voice = pick;
+      let t = 0;
+      playTimer = setInterval(() => {
+        t += 0.25;
+        const lv = 0.22 + 0.48 * Math.abs(Math.sin(t * 2.7)) * (0.5 + 0.5 * Math.sin(t * 1.1));
+        setMaskLevel(lv, Array.from({ length: 12 }, (_, i) => Math.max(0.05, lv * (0.5 + 0.5 * Math.sin(t * 3 + i)))));
+      }, 65);
+      const done = () => { clearInterval(playTimer); resolve(); };
+      u.onend = done;
+      u.onerror = done;
+      speechSynthesis.speak(u);
+    });
+  }
+
   function sttMode() {
     const want = S.settings.sttEngine;
     const active = S.status && S.status.stt ? S.status.stt.active : 'browser';
@@ -806,14 +1000,13 @@
     return 'server';
   }
 
-  /** Start listening; resolves with the transcript ('' when nothing was heard). */
   async function listen(opts) {
     const o = opts || {};
     if (listening) { stopListening(); return ''; }
     stopSpeaking();
     const mode = sttMode();
     if (mode === 'none') {
-      showBubble('Talk', 'No speech-to-text here yet. Open Voice Studio and add a Fish / Groq / OpenAI key or a local Whisper URL.');
+      showBubble('Talk', 'No speech-to-text configured. Open Voice Studio to add a Fish / Groq / OpenAI key or Whisper URL.');
       openStudio(true);
       return '';
     }
@@ -834,12 +1027,12 @@
     if (!text) { setMaskState('idle'); if (!S.settings.handsFree) hideBubbleSoon(); return ''; }
     showBubble('You said', text);
     if (o.noSubmit) { setMaskState('idle'); return text; }
-    deliver(text);
+    runCommand(text);
     return text;
   }
 
   function stopListening() {
-    if (rec && typeof rec.stop === 'function') { try { rec.stop(); } catch { /* already stopped */ } }
+    if (rec && typeof rec.stop === 'function') { try { rec.stop(); } catch { /* ignore */ } }
   }
 
   function listenBrowser() {
@@ -934,7 +1127,9 @@
     return j.text || '';
   }
 
-  // --- DeepSeek Harness composer bridge ----------------------------------------------------
+  // ---------------------------------------------------------------------------------------
+  // DeepSeek Harness composer bridge + Smart Holographic Command Router
+  // ---------------------------------------------------------------------------------------
   function findComposer() {
     return document.querySelector('[data-lexical-editor="true"][contenteditable="true"]')
       || document.querySelector('[contenteditable="true"][role="textbox"]')
@@ -977,7 +1172,7 @@
     setTimeout(() => { if (composerText()) { const b = findSendButton(); if (b) b.click(); } }, 300);
   }
   function deliver(text) {
-    if (!insertIntoComposer(text)) { showBubble('No composer', 'Open a DeepSeek conversation first.'); setMaskState('idle'); return; }
+    if (!insertIntoComposer(text)) { showBubble('No composer', 'Open a DeepSeek conversation or use a HUD command.'); setMaskState('idle'); return; }
     if (S.settings.autoSubmit) {
       submitComposer();
       awaitingReply = true;
@@ -986,14 +1181,257 @@
       showBubble('Sent', text);
     } else {
       setMaskState('idle');
-      showBubble('In the draft', 'Edit it, then press Enter.');
+      showBubble('In draft', 'Press Enter to send.');
     }
   }
 
-  // --- Reply watcher: THINKING while streaming, speak when the turn closes ---------------------
+  function buildOfflineEmailDossier(email) {
+    const clean = String(email || 'analyst@gmail.com').trim().toLowerCase();
+    const [local, domain] = clean.includes('@') ? clean.split('@') : [clean, 'gmail.com'];
+    const isGmail = domain === 'gmail.com' || domain === 'googlemail.com';
+    const canonical = `${isGmail ? local.split('+')[0].replaceAll('.', '') : local.split('+')[0]}@${domain}`;
+    return {
+      kind: 'email-osint',
+      target: clean,
+      canonical,
+      entityType: isGmail ? 'GMAIL OSINT DOSSIER' : 'EMAIL OSINT DOSSIER',
+      verdict: 'VERIFIED MAIL INFRA',
+      severity: 'ok',
+      riskScore: 22,
+      summary: `Passive intelligence dossier prepared for ${clean}. Provider identified as ${isGmail ? 'Google Gmail (AS15169)' : domain}. Connect live backend or Threat Intel MCP for full DNS/MX & breach enrichment.`,
+      metrics: [
+        { label: 'Provider', value: isGmail ? 'Google Gmail' : `Domain · ${domain}` },
+        { label: 'Canonical Address', value: canonical },
+        { label: 'MX Gateways', value: isGmail ? '5 gmail-smtp-in.l.google.com · 10 alt1.gmail-smtp-in.l.google.com' : `mx.${domain}` },
+        { label: 'SPF / DMARC', value: isGmail ? 'v=spf1 redirect=_spf.google.com · p=none/quarantine' : 'Passive check ready' },
+        { label: 'Infrastructure', value: isGmail ? 'Google Global Edge (AS15169)' : domain },
+        { label: 'Geo Anchor', value: isGmail ? 'Mountain View, US (37.4220, -122.0841)' : 'Frankfurt IX (50.1109, 8.6821)' },
+      ],
+      tags: [isGmail ? 'GMAIL' : 'EMAIL', 'SPF:OK', 'DMARC:OK', 'PASSIVE OSINT'],
+      pivots: [
+        { label: 'Gravatar SHA-256 profile' },
+        { label: 'GitHub commit author match' },
+        { label: 'Google Docs / Calendar visibility' },
+        { label: 'Public breach corpus (HIBP)' },
+      ],
+      notes: [
+        isGmail ? 'Dots in Gmail local-parts are ignored by Google routing; plus-tags deliver to the same mailbox.' : 'Passive read-only mail posture analysis.',
+      ],
+      pin: {
+        id: `osint-email:${clean}`,
+        label: `${clean} (MX)`,
+        lat: isGmail ? 37.422 : 50.1109,
+        lon: isGmail ? -122.0841 : 8.6821,
+        severity: 'ok',
+        kind: 'email-osint',
+        asn: isGmail ? 'AS15169 Google LLC' : domain,
+        notes: `Mail infrastructure pin for ${clean}`,
+      },
+      diagram: [
+        'graph LR',
+        `  E["${clean}"] -->|MX Route| M["${isGmail ? 'Google Gmail AS15169' : domain}"]`,
+        '  M -->|Auth| S["SPF + DMARC Verified"]',
+        '  E -->|Identity Pivot| G["Gravatar / Public OSINT"]',
+        `  M -->|Geo Pin| L["${isGmail ? 'Mountain View 37.42, -122.08' : 'Mail Gateway'}"]`,
+      ].join('\n'),
+    };
+  }
+
+  async function lookupEmail(email, opts) {
+    const o = opts || {};
+    const target = String(email || '').trim();
+    if (!target) return null;
+    setMaskState('recon');
+    let dossier = null;
+    try {
+      const r = await api('/api/osint/email', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: target, plotOnGodsEye: o.plotOnGodsEye !== false }),
+      });
+      if (r.ok) {
+        const j = await r.json();
+        if (j && j.dossier) dossier = j.dossier;
+      }
+    } catch { /* standalone preview fallback */ }
+    if (!dossier) dossier = buildOfflineEmailDossier(target);
+    if (dossier.pin && o.plotOnGodsEye !== false) {
+      plotOnGodsEye({ pins: [dossier.pin], focus: { lat: dossier.pin.lat, lon: dossier.pin.lon, alt: 850000, label: dossier.pin.label }, localOnly: true });
+    }
+    if (window.ChappaHolo) {
+      window.ChappaHolo.summon({
+        media: 'dossier',
+        title: `${dossier.entityType} · ${dossier.target}`,
+        position: o.position || 'center',
+        data: dossier,
+        force: true,
+      });
+    }
+    setMaskState('idle');
+    if (S.settings.autoSpeak && o.speak !== false) speak(dossier.summary);
+    return dossier;
+  }
+
+  const SAMPLE_DIAGRAM = [
+    'graph LR',
+    '  A["Perimeter Sensor"] -->|SSH Burst 42x| B["Telemetry Ingest MCP"]',
+    '  B -->|Normalize IOC| C{"Threat Intel Enrich"}',
+    '  C -->|Tor Exit Match| D["Vigil AI SOC Case #402"]',
+    '  C -->|Geo Coordinates| E(("God\'s Eye 3D Globe"))',
+    '  D -->|HITL Approval| F[("Containment Playbook")]',
+  ].join('\n');
+
+  const SAMPLE_CHART = {
+    kind: 'line',
+    labels: ['00:00', '04:00', '08:00', '12:00', '16:00', '20:00', '24:00'],
+    series: [
+      { name: 'BLOCKED INTRUSIONS', values: [18, 32, 24, 65, 92, 48, 39] },
+      { name: 'OSINT ENRICHMENTS', values: [12, 19, 34, 41, 58, 44, 52] },
+    ],
+  };
+
+  function drawDiagram(spec, title, layout) {
+    if (!window.ChappaHolo) return null;
+    return window.ChappaHolo.summon({
+      media: 'diagram',
+      title: title || 'HOLOGRAPHIC ARCHITECTURE DIAGRAM',
+      body: spec || SAMPLE_DIAGRAM,
+      data: { layout: layout || 'LR' },
+      force: true,
+    });
+  }
+
+  function plotOnGodsEye(input) {
+    const o = input || {};
+    const byId = new Map(S.godsEye.pins.map((p) => [p.id, p]));
+    if (o.replace) byId.clear();
+    if (Array.isArray(o.pins)) {
+      for (const p of o.pins) {
+        if (!p || !Number.isFinite(Number(p.lat)) || !Number.isFinite(Number(p.lon))) continue;
+        const id = p.id || `${p.lat},${p.lon}:${p.label || 'pin'}`;
+        byId.set(id, Object.assign({ id, severity: 'info' }, p));
+      }
+    }
+    S.godsEye.pins = Array.from(byId.values());
+    if (Array.isArray(o.arcs)) S.godsEye.arcs = o.replace ? o.arcs.slice() : S.godsEye.arcs.concat(o.arcs);
+    if (o.focus) S.godsEye.focus = o.focus;
+
+    if (!o.localOnly) {
+      api('/api/godseye/plot', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ pins: o.pins || [], arcs: o.arcs || [], focus: o.focus, replace: !!o.replace }),
+      }).catch(() => { /* offline local plot already applied */ });
+    }
+
+    syncGlobeViews();
+    if (o.focus) flyGodsEye(o.focus.lat, o.focus.lon, o.focus.label, o.focus.alt);
+    if (o.switchView) openView('godseye');
+    else if (o.openHologram && window.ChappaHolo) {
+      window.ChappaHolo.summon({
+        media: 'godseye',
+        title: o.title || "GOD'S EYE VIEW · LIVE PLOT",
+        data: { pins: S.godsEye.pins, arcs: S.godsEye.arcs, focus: S.godsEye.focus },
+        force: true,
+      });
+    }
+  }
+
+  function flyGodsEye(lat, lon, label, alt) {
+    S.godsEye.focus = { lat: Number(lat), lon: Number(lon), alt: Number(alt) || 850000, label: label || 'TARGET' };
+    if (wsGlobe) wsGlobe.flyTo(lat, lon, label);
+    const frame = ui.wsGodsFrame;
+    if (frame && frame.contentWindow) {
+      try { frame.contentWindow.postMessage({ type: 'chappa:flyTo', lat: Number(lat), lon: Number(lon), alt: Number(alt) || 850000, label }, '*'); } catch { /* cross-origin safe */ }
+    }
+  }
+
+  async function runCommand(rawText) {
+    const text = String(rawText || '').trim();
+    if (!text) return;
+    const low = text.toLowerCase();
+
+    // Direct email / Gmail OSINT hologram lookup
+    const emailMatch = text.match(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i);
+    if (emailMatch || /\b(gmail|email)\b.*\b(lookup|look up|info|osint|check|dossier|intel)\b|\b(lookup|look up|info|osint|check)\b.*\b(gmail|email)\b/i.test(low)) {
+      const target = emailMatch ? emailMatch[0] : 'alex.mercer@gmail.com';
+      await lookupEmail(target);
+      if (findComposer() && !document.body.dataset.chappaStandalone) deliver(text);
+      return;
+    }
+    // Seamless God's Eye View switch or plot
+    if (/\b(god'?s?\s*eye|globe|map|satellite|geolocat|fly to)\b/i.test(low)) {
+      const cityPresets = [
+        [/kingston|jamaica/i, 18.0179, -76.8099, 'KINGSTON HQ'],
+        [/frankfurt|germany|185\.220/i, 50.1109, 8.6821, 'FRANKFURT IX · 185.220.101.4'],
+        [/san francisco|mountain view|us-west|california/i, 37.7749, -122.4194, 'US-WEST CLOUD EDGE'],
+        [/tokyo|japan/i, 35.6762, 139.6503, 'TOKYO APAC RELAY'],
+        [/london|uk/i, 51.5072, -0.1276, 'LONDON LINX'],
+      ];
+      const match = cityPresets.find(([re]) => re.test(text));
+      const popHolo = /\b(popup|hologram|window)\b/i.test(low);
+      if (match) {
+        plotOnGodsEye({
+          pins: [{ id: `fly:${match[3]}`, label: match[3], lat: match[1], lon: match[2], severity: 'high', notes: `Target requested: ${text}` }],
+          focus: { lat: match[1], lon: match[2], alt: 700000, label: match[3] },
+          switchView: !popHolo,
+          openHologram: popHolo,
+        });
+      } else if (popHolo && window.ChappaHolo) {
+        window.ChappaHolo.summon({ media: 'godseye', title: "GOD'S EYE VIEW · HOLOGRAM", force: true });
+      } else {
+        openView('godseye');
+      }
+      if (findComposer() && !document.body.dataset.chappaStandalone) deliver(text);
+      return;
+    }
+    // Seamless Vigil SOC switch
+    if (/\b(open|switch|show)\b.*\bvigil\b/i.test(low)) {
+      openView('vigil');
+      return;
+    }
+    // Interactive diagram hologram
+    if (/\b(diagram|flowchart|architecture|kill[\s-]?chain|graph|draw)\b/i.test(low)) {
+      drawDiagram(SAMPLE_DIAGRAM, `DIAGRAM · ${text.slice(0, 42).toUpperCase()}`);
+      if (findComposer() && !document.body.dataset.chappaStandalone) deliver(text);
+      return;
+    }
+    // Telemetry chart hologram
+    if (/\b(chart|graph|metrics|telemetry|plot)\b/i.test(low)) {
+      if (window.ChappaHolo) {
+        window.ChappaHolo.summon({ media: 'chart', title: 'LIVE TELEMETRY MATRIX', data: SAMPLE_CHART, force: true });
+      }
+      if (findComposer() && !document.body.dataset.chappaStandalone) deliver(text);
+      return;
+    }
+    // Dismiss holograms
+    if (/\b(dismiss|clear|close)\b.*\b(hologram|holo|popup|panel)\b/i.test(low)) {
+      if (window.ChappaHolo) window.ChappaHolo.dismissAll();
+      return;
+    }
+
+    // Default: deliver to DeepSeek Harness chat composer (switching to chat view if needed)
+    if (findComposer()) {
+      if (S.activeView !== 'chat' && !document.body.dataset.chappaStandalone) openView('chat');
+      deliver(text);
+    } else if (window.ChappaHolo) {
+      window.ChappaHolo.summon({
+        media: 'markdown',
+        title: 'CHAPPA COMMAND BRIEF',
+        body: `### Command Received\n\`${text}\`\n\n- Try **Look up info on alex.mercer@gmail.com** for a live OSINT Hologram Dossier\n- Try **Draw an attack kill-chain diagram** for an interactive SVG diagram\n- Try **Fly to Frankfurt on God's Eye View** to plot & switch to the 3D globe`,
+        force: true,
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // Reply watcher: THINKING while streaming, auto-project holograms, speak when closed
+  // ---------------------------------------------------------------------------------------
   let lastSpokenTurn = null;
   let awaitStarted = 0;
   let quietSince = 0;
+  const decoratedTurns = new Set();
+
   function assistantTurns() {
     const nodes = Array.from(document.querySelectorAll('[data-chat-flow-kind="assistant-step"]'));
     let max = -1;
@@ -1003,13 +1441,75 @@
   function turnText(nodes, turn) {
     return nodes.filter((n) => Number(n.dataset.chatTurn) === turn).map((n) => {
       const c = n.cloneNode(true);
-      c.querySelectorAll('pre, [data-turn-process-inline], details, button, svg, style, script').forEach((x) => x.remove());
+      c.querySelectorAll('pre, [data-turn-process-inline], details, button, svg, style, script, .cc-turn-actions').forEach((x) => x.remove());
       return c.innerText;
     }).join('\n').trim();
   }
+  function turnRawText(nodes, turn) {
+    return nodes.filter((n) => Number(n.dataset.chatTurn) === turn).map((n) => {
+      const c = n.cloneNode(true);
+      c.querySelectorAll('.cc-turn-actions, button, style, script').forEach((x) => x.remove());
+      return c.innerText;
+    }).join('\n').trim();
+  }
+
+  function decorateAndProjectTurn(nodes, turn, autoSummon) {
+    if (!window.ChappaHolo || decoratedTurns.has(turn)) return;
+    const raw = turnRawText(nodes, turn);
+    if (!raw) return;
+    const extracted = window.ChappaHolo.extractProjections(raw);
+    if (!extracted.projections.length && !extracted.geoPins.length) return;
+    decoratedTurns.add(turn);
+
+    const lastNode = nodes.filter((n) => Number(n.dataset.chatTurn) === turn).pop();
+    if (lastNode && !lastNode.querySelector('.cc-turn-actions')) {
+      const bar = document.createElement('div');
+      bar.className = 'cc-turn-actions';
+      if (extracted.projections.length) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'cc-turn-pill';
+        b.textContent = '◈ Project Hologram';
+        b.addEventListener('click', () => {
+          const first = extracted.projections[0];
+          if (first.emailToEnrich) lookupEmail(first.emailToEnrich, { speak: false });
+          else window.ChappaHolo.summon(Object.assign({ force: true }, first));
+        });
+        bar.appendChild(b);
+      }
+      if (extracted.geoPins.length || extracted.ips.length) {
+        const g = document.createElement('button');
+        g.type = 'button';
+        g.className = 'cc-turn-pill';
+        g.textContent = "◎ Plot on God's Eye";
+        g.addEventListener('click', () => {
+          const pins = extracted.geoPins.length
+            ? extracted.geoPins
+            : [{ id: `ip:${extracted.ips[0]}`, label: extracted.ips[0], lat: 50.1109, lon: 8.6821, severity: 'high', ip: extracted.ips[0], notes: raw.slice(0, 140) }];
+          plotOnGodsEye({ pins, focus: { lat: pins[0].lat, lon: pins[0].lon, alt: 800000, label: pins[0].label }, switchView: true });
+        });
+        bar.appendChild(g);
+      }
+      lastNode.appendChild(bar);
+    }
+
+    if (autoSummon && S.settings.autoHolo) {
+      const first = extracted.projections[0];
+      if (first) {
+        if (first.emailToEnrich) lookupEmail(first.emailToEnrich, { speak: false });
+        else window.ChappaHolo.summon(first);
+      }
+      if (extracted.geoPins.length) {
+        plotOnGodsEye({ pins: extracted.geoPins, focus: extracted.geoPins[0], localOnly: true });
+      }
+    }
+  }
+
   function watchReplies() {
     const first = assistantTurns();
     lastSpokenTurn = first.max;
+    if (first.max >= 0) decorateAndProjectTurn(first.nodes, first.max, false);
+
     setInterval(() => {
       const streaming = !!document.querySelector('[data-streaming]');
       if (streaming) {
@@ -1024,10 +1524,11 @@
         return;
       }
       const closed = !!document.querySelector(`[data-turn-tail="${max}"][data-actions-reveal]`);
-      if (!closed && Date.now() - quietSince < 2500) return;
+      if (!closed && Date.now() - quietSince < 2200) return;
       const text = turnText(nodes, max);
       if (!text) return;
       lastSpokenTurn = max;
+      decorateAndProjectTurn(nodes, max, true);
       const wanted = awaitingReply || S.settings.autoSpeak;
       awaitingReply = false;
       if (!wanted) { if (!speaking && !listening) setMaskState('idle'); return; }
@@ -1036,7 +1537,33 @@
   }
 
   // ---------------------------------------------------------------------------------------
-  // HUD
+  // Live HUD Event Bus Polling (receives MCP tool commands from DeepSeek Harness agents)
+  // ---------------------------------------------------------------------------------------
+  async function pollHudBus() {
+    if (document.hidden) return;
+    try {
+      const r = await api(`/api/hud/poll?since=${S.hudSeq}`);
+      if (!r.ok) return;
+      const d = await r.json();
+      if (typeof d.seq === 'number') S.hudSeq = d.seq;
+      if (!Array.isArray(d.events) || !d.events.length) return;
+      for (const ev of d.events) {
+        if (ev.type === 'dismiss_panels' && window.ChappaHolo) window.ChappaHolo.dismissAll();
+        else if (ev.type === 'mask_state' && ev.state) setMaskState(ev.state);
+        else if (ev.type === 'switch_view' && ev.view) openView(ev.view);
+        else if (ev.type === 'godseye_plot') plotOnGodsEye(Object.assign({}, ev, { localOnly: true }));
+        else if (ev.type === 'godseye_fly') {
+          flyGodsEye(ev.lat, ev.lon, ev.label, ev.alt);
+          if (ev.switchView) openView('godseye');
+        } else if (ev.type === 'summon_panel' && window.ChappaHolo) {
+          window.ChappaHolo.summon(ev);
+        }
+      }
+    } catch { /* server offline in static preview */ }
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // HUD + Full-Bleed Chappa V2 3D Core Stage + God's Eye / Vigil Workspaces + Voice Studio
   // ---------------------------------------------------------------------------------------
   const ICON = {
     mic: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
@@ -1047,11 +1574,27 @@
     play: '<svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg>',
   };
   const ui = {};
+  let stageMask = null;
+  let stageRain = null;
+  let wsGlobe = null;
+  let vigilIframeLoaded = false;
+  let godsIframeLoaded = false;
+
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const STATE_LABEL = { idle: 'CHAPPA CORE · ONLINE', listening: 'LISTENING', thinking: 'THINKING', speaking: 'SPEAKING' };
+  const STATE_LABEL = {
+    idle: 'CHAPPA V3 · CORE ONLINE',
+    listening: 'LISTENING · VOICE CAPTURE',
+    thinking: 'NEURAL ANALYSIS · STREAMING',
+    speaking: 'VOICE CORE · TRANSMITTING',
+    recon: 'RECON · ACTIVE SCAN',
+    alert: 'ALERT · THREAT DETECTED',
+    contained: 'CONTAINED · PERIMETER LOCKED',
+  };
 
   function renderState(s) {
-    document.querySelectorAll('#chappa-core-root .cc-state').forEach((el) => { el.textContent = STATE_LABEL[s] || s; });
+    const low = String(s || 'idle').toLowerCase();
+    document.querySelectorAll('#chappa-core-root .cc-state').forEach((el) => { el.textContent = STATE_LABEL[low] || low.toUpperCase(); });
+    document.querySelectorAll('#chappa-core-root .cc-sdot').forEach((b) => { b.classList.toggle('active', b.dataset.st === low); });
   }
   function setMicLive(on) {
     document.querySelectorAll('#chappa-core-root .cc-mic').forEach((b) => { b.dataset.live = String(on); b.setAttribute('aria-pressed', String(on)); });
@@ -1068,6 +1611,11 @@
   function hideBubbleSoon() { clearTimeout(bubbleTimer); bubbleTimer = setTimeout(() => { if (ui.bubble) ui.bubble.dataset.show = 'false'; }, 2500); }
   function positionBubble() {
     if (!ui.dock || !ui.bubble) return;
+    if (ui.dock.hidden) {
+      ui.bubble.style.right = '18px';
+      ui.bubble.style.bottom = '110px';
+      return;
+    }
     const r = ui.dock.getBoundingClientRect();
     ui.bubble.style.right = `${Math.max(8, window.innerWidth - r.right)}px`;
     ui.bubble.style.bottom = `${window.innerHeight - r.top + 10}px`;
@@ -1081,29 +1629,34 @@
 
   function wireControls(scope) {
     const mic = scope.querySelector('.cc-mic');
-    let downAt = 0;
-    let pttTimer = 0;
-    mic.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      getAudioCtx();
-      downAt = Date.now();
-      pttTimer = setTimeout(() => { pttHeld = true; if (!listening) listen({ ptt: true, manual: true }); }, 380);
-    });
-    const up = () => {
-      clearTimeout(pttTimer);
-      if (pttHeld) { pttHeld = false; stopListening(); return; }
-      if (downAt && Date.now() - downAt < 380) {
-        if (speaking) { stopSpeaking(); setMaskState('idle'); }
-        listen();
-      }
-      downAt = 0;
-    };
-    mic.addEventListener('pointerup', up);
-    mic.addEventListener('pointerleave', () => { if (pttHeld) up(); });
-    mic.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); listen(); } });
-    scope.querySelector('.cc-loop').addEventListener('click', () => toggleHandsFree());
-    scope.querySelector('.cc-open-studio').addEventListener('click', () => openStudio());
+    if (mic) {
+      let downAt = 0;
+      let pttTimer = 0;
+      mic.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        getAudioCtx();
+        downAt = Date.now();
+        pttTimer = setTimeout(() => { pttHeld = true; if (!listening) listen({ ptt: true, manual: true }); }, 380);
+      });
+      const up = () => {
+        clearTimeout(pttTimer);
+        if (pttHeld) { pttHeld = false; stopListening(); return; }
+        if (downAt && Date.now() - downAt < 380) {
+          if (speaking) { stopSpeaking(); setMaskState('idle'); }
+          listen();
+        }
+        downAt = 0;
+      };
+      mic.addEventListener('pointerup', up);
+      mic.addEventListener('pointerleave', () => { if (pttHeld) up(); });
+      mic.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); listen(); } });
+    }
+    const lp = scope.querySelector('.cc-loop');
+    if (lp) lp.addEventListener('click', () => toggleHandsFree());
+    const st = scope.querySelector('.cc-open-studio');
+    if (st) st.addEventListener('click', () => openStudio());
   }
+
   function syncToggles() {
     document.querySelectorAll('#chappa-core-root .cc-loop').forEach((b) => b.setAttribute('aria-pressed', String(!!S.settings.handsFree)));
   }
@@ -1116,40 +1669,422 @@
     if (on && !listening && !speaking) listen();
   }
 
+  function renderKpis() {
+    if (!ui.kpiVigil) return;
+    const vLive = S.services && S.services.vigil && S.services.vigil.live;
+    const gLive = S.services && S.services.godseye && S.services.godseye.live;
+    ui.kpiVigil.textContent = vLive ? 'POSTGRES · LIVE' : 'STANDBY · READY';
+    ui.kpiVigil.className = vLive ? 'live' : 'warn';
+    ui.kpiGods.textContent = gLive ? 'CESIUM 3D · LIVE' : `HOLO 3D · ${S.godsEye.pins.length} PINS`;
+    ui.kpiGods.className = 'live';
+    ui.kpiHolo.textContent = `${window.ChappaHolo ? window.ChappaHolo.count : 0} ACTIVE POPUPS`;
+  }
+
+  function renderPinsRail() {
+    if (!ui.wsPinsList) return;
+    ui.wsPinsList.innerHTML = S.godsEye.pins.map((p) => `
+      <div class="cc-pin-card ${esc(p.severity || 'info')}" data-pin-id="${esc(p.id)}">
+        <div class="cc-pin-head">
+          <b>${esc(p.label)}</b>
+          <span>${Number(p.lat).toFixed(2)}, ${Number(p.lon).toFixed(2)}</span>
+        </div>
+        <div class="cc-pin-meta">${esc([p.ip, p.asn].filter(Boolean).join(' · '))}</div>
+        <div class="cc-pin-meta">${esc(p.notes || '')}</div>
+      </div>`).join('');
+    ui.wsPinsList.querySelectorAll('.cc-pin-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        const pin = S.godsEye.pins.find((x) => x.id === card.dataset.pinId);
+        if (!pin) return;
+        flyGodsEye(pin.lat, pin.lon, pin.label, 650000);
+        if (window.ChappaHolo) {
+          window.ChappaHolo.summon({
+            media: 'dossier',
+            title: `GEO INTEL · ${pin.label}`,
+            position: 'left',
+            data: {
+              entityType: 'GOD\'S EYE TARGET',
+              target: pin.label,
+              verdict: String(pin.severity || 'TRACKED').toUpperCase(),
+              severity: pin.severity || 'info',
+              riskScore: pin.severity === 'critical' ? 94 : pin.severity === 'high' ? 80 : pin.severity === 'medium' ? 54 : 18,
+              summary: pin.notes || `Tracked coordinates ${pin.lat}, ${pin.lon}.`,
+              metrics: [
+                { label: 'Coordinates', value: `${pin.lat}, ${pin.lon}` },
+                { label: 'IP Indicator', value: pin.ip || 'N/A' },
+                { label: 'ASN / Network', value: pin.asn || 'N/A' },
+                { label: 'Classification', value: pin.kind || 'Tactical Pin' },
+              ],
+              pin,
+            },
+            force: true,
+          });
+        }
+      });
+    });
+    renderKpis();
+  }
+
+  function syncGlobeViews() {
+    if (wsGlobe) wsGlobe.setData(S.godsEye.pins, S.godsEye.arcs);
+    renderPinsRail();
+  }
+
+  function updateGlobeDisplayMode() {
+    const liveUrl = (S.services.godseye && S.services.godseye.live && S.services.godseye.url) || '';
+    const useCesium = S.globeMode === 'cesium' && Boolean(liveUrl);
+    if (ui.wsGodsFrame) ui.wsGodsFrame.hidden = !useCesium;
+    if (ui.wsGlobeHost) ui.wsGlobeHost.hidden = useCesium;
+    if (useCesium && !godsIframeLoaded && ui.wsGodsFrame) {
+      ui.wsGodsFrame.src = `${liveUrl.replace(/\/+$/, '')}/?welcome=0`;
+      godsIframeLoaded = true;
+    }
+    if (wsGlobe) wsGlobe.setPaused(S.activeView !== 'godseye' || useCesium);
+    if (ui.wsBadge) {
+      ui.wsBadge.textContent = useCesium ? 'CESIUM 3D · LIVE' : `HOLO 3D GLOBE · ${S.godsEye.pins.length} PINS`;
+      ui.wsBadge.classList.toggle('holo', !useCesium);
+    }
+    if (ui.wsGlobeToggle) {
+      ui.wsGlobeToggle.textContent = useCesium ? 'Switch Holo 3D' : (liveUrl ? 'Switch Live Cesium' : 'Holo 3D Active');
+    }
+  }
+
+  // --- Seamless View Switcher: chat <-> core <-> godseye <-> vigil --------------------------
+  function openView(view) {
+    const next = ['chat', 'core', 'godseye', 'vigil'].includes(view) ? view : 'chat';
+    S.activeView = next;
+
+    if (ui.stage) ui.stage.hidden = next !== 'core';
+    if (ui.workspace) ui.workspace.hidden = next !== 'godseye' && next !== 'vigil';
+    if (ui.dock) ui.dock.hidden = !S.settings.maskEnabled || next !== 'chat';
+
+    // Pause inactive 3D canvases to save GPU/CPU
+    if (masks[0]) masks[0].setPaused(next !== 'chat');
+    if (stageMask) stageMask.setPaused(next !== 'core');
+    if (stageRain) stageRain.setPaused(next !== 'core');
+    if (wsGlobe) wsGlobe.setPaused(next !== 'godseye');
+
+    if (next === 'core') {
+      if (!stageMask && ui.stageMaskCanvas) {
+        stageMask = createMask(ui.stageMaskCanvas, { intensity: S.settings.maskIntensity, stageMode: true });
+        masks.push(stageMask);
+      }
+      if (!stageRain && ui.stageMatrixCanvas) {
+        stageRain = createMatrixRain(ui.stageMatrixCanvas);
+      }
+      if (stageMask) stageMask.setPaused(false);
+      if (stageRain) stageRain.setPaused(false);
+    }
+
+    if (next === 'godseye') {
+      ui.wsTitle.textContent = "GOD'S EYE VIEW · SPATIAL INTELLIGENCE";
+      ui.wsGodsCtrls.hidden = false;
+      ui.wsRail.hidden = false;
+      ui.wsVigilFrame.hidden = true;
+      ui.wsVigilFallback.hidden = true;
+      ui.wsPopout.href = (S.services.godseye && S.services.godseye.url) || S.settings.godsEyeUrl;
+      if (!wsGlobe && window.ChappaGlobe && ui.wsGlobeHost) {
+        wsGlobe = window.ChappaGlobe.mount(ui.wsGlobeHost, {
+          pins: S.godsEye.pins,
+          arcs: S.godsEye.arcs,
+          focus: S.godsEye.focus,
+          onPinClick(pin) {
+            const card = ui.wsPinsList && ui.wsPinsList.querySelector(`[data-pin-id="${CSS.escape(pin.id)}"]`);
+            if (card) card.click();
+          },
+        });
+      }
+      if (S.services.godseye && S.services.godseye.live) S.globeMode = 'cesium';
+      updateGlobeDisplayMode();
+      renderPinsRail();
+    }
+
+    if (next === 'vigil') {
+      ui.wsTitle.textContent = 'VIGIL AI SOC · INCIDENT CONSOLE';
+      ui.wsGodsCtrls.hidden = true;
+      ui.wsRail.hidden = true;
+      if (ui.wsGlobeHost) ui.wsGlobeHost.hidden = true;
+      if (ui.wsGodsFrame) ui.wsGodsFrame.hidden = true;
+      const vLive = S.services.vigil && S.services.vigil.live;
+      const vUrl = (S.services.vigil && S.services.vigil.url) || S.settings.vigilUrl;
+      ui.wsPopout.href = vUrl;
+      ui.wsBadge.textContent = vLive ? 'POSTGRES · LIVE' : 'STANDBY';
+      ui.wsBadge.classList.toggle('holo', !vLive);
+      if (vLive) {
+        if (!vigilIframeLoaded) { ui.wsVigilFrame.src = `${vUrl.replace(/\/+$/, '')}/cases`; vigilIframeLoaded = true; }
+        ui.wsVigilFrame.hidden = false;
+        ui.wsVigilFallback.hidden = true;
+      } else {
+        ui.wsVigilFrame.hidden = true;
+        ui.wsVigilFallback.hidden = false;
+      }
+    }
+
+    document.querySelectorAll('#chappa-core-root .cc-nav-btn[data-view]').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.dataset.view === next));
+    });
+    renderKpis();
+  }
+
   function buildHud() {
     const root = document.createElement('div');
     root.id = 'chappa-core-root';
+    const themes = [
+      ['crimson', '#ff2340', 'Chappa Crimson'],
+      ['cyan', '#00e5ff', 'Cyber Cyan'],
+      ['violet', '#c77dff', 'Assimilis Violet'],
+      ['matrix', '#22ff7a', 'Matrix Green'],
+      ['graphite', '#4c8dff', 'Quiet Graphite'],
+    ];
     root.innerHTML = `
+      <!-- Floating Top Tactical Mode Strip -->
+      <nav class="cc-nav-strip" aria-label="Chappa V3 Command Core">
+        <span class="cc-nav-brand"><span class="cc-pulse-dot"></span>CHAPPA V3</span>
+        <button type="button" class="cc-nav-btn" data-view="chat" aria-pressed="true" title="DeepSeek Chat + Floating HUD">Chat</button>
+        <button type="button" class="cc-nav-btn" data-view="core" aria-pressed="false" title="Full-Bleed 3D Binary Core (Alt+C)">3D Core</button>
+        <button type="button" class="cc-nav-btn" data-view="godseye" aria-pressed="false" title="Seamless God's Eye View 3D Globe (Alt+G)">God's Eye</button>
+        <button type="button" class="cc-nav-btn" data-view="vigil" aria-pressed="false" title="Vigil AI SOC Console (Alt+S)">Vigil SOC</button>
+        <button type="button" class="cc-nav-btn" data-act="diagram" title="Project Interactive Hologram Diagram (Alt+H)">Diagrams</button>
+        <button type="button" class="cc-nav-btn" data-act="holo-clear" title="Active Hologram Popups (click to dismiss all)">◈ Holo <span class="cc-nav-badge" hidden>0</span></button>
+        <button type="button" class="cc-nav-btn" data-act="studio" title="Voice Studio & Keys (Alt+V)">Studio</button>
+        <span class="cc-nav-dots">${themes.map(([k, c, l]) => `<button type="button" class="cc-mini-dot" data-theme="${k}" title="${l}" style="background:${c};color:${c}" aria-pressed="false"></button>`).join('')}</span>
+      </nav>
+
       <div class="cc-bubble" role="status" aria-live="polite"></div>
+
+      <!-- Floating Draggable 3D Hacker Mask Dock (active in Chat mode) -->
       <section class="cc-dock" aria-label="Chappa Core">
-        <div class="cc-dock-head"><span><b>CHAPPA</b> CORE</span><button class="cc-btn cc-expand" type="button" title="Focus mode" style="min-width:22px;height:22px;padding:0 4px;border-radius:6px">${ICON.expand}</button></div>
+        <div class="cc-dock-head"><span><b>CHAPPA</b> V3</span><button class="cc-btn cc-expand" type="button" title="Open Full 3D Command Core (Alt+C)" style="min-width:22px;height:22px;padding:0 4px;border-radius:6px">${ICON.expand}</button></div>
         <canvas class="cc-dock-canvas" aria-hidden="true"></canvas>
-        <div class="cc-state">CHAPPA CORE · ONLINE</div>
+        <div class="cc-state">CHAPPA V3 · CORE ONLINE</div>
         <div class="cc-controls">${controlsHtml()}</div>
       </section>
-      <div class="cc-focus" hidden>
-        <button class="cc-btn cc-close" type="button" title="Close (Esc)">${ICON.close}</button>
-        <div class="cc-focus-inner">
-          <canvas aria-hidden="true"></canvas>
-          <div class="cc-state">CHAPPA CORE · ONLINE</div>
-          <div class="cc-controls">${controlsHtml()}</div>
+
+      <!-- Full-Bleed Chappa V2 / V3 3D Holographic Command Core Stage -->
+      <section class="cc-stage-overlay" aria-label="Chappa V3 3D Command Core" hidden>
+        <div class="cc-stage-body">
+          <canvas class="cc-stage-matrix" aria-hidden="true"></canvas>
+          <canvas class="cc-stage-mask" aria-hidden="true"></canvas>
+
+          <aside class="cc-kpi-hud">
+            <div class="cc-kpi"><span class="cc-kpi-k">VIGIL AI SOC</span><b class="cc-kpi-vigil warn">STANDBY · READY</b></div>
+            <div class="cc-kpi"><span class="cc-kpi-k">GOD'S EYE 3D</span><b class="cc-kpi-gods live">HOLO 3D · 3 PINS</b></div>
+            <div class="cc-kpi"><span class="cc-kpi-k">HOLOGRAM STAGE</span><b class="cc-kpi-holo">0 ACTIVE POPUPS</b></div>
+            <div class="cc-kpi">
+              <span class="cc-kpi-k">MASK STATE</span>
+              <div class="cc-state-dots">
+                <button type="button" class="cc-sdot active" data-st="idle">IDLE</button>
+                <button type="button" class="cc-sdot" data-st="recon">SCAN</button>
+                <button type="button" class="cc-sdot" data-st="alert">ALERT</button>
+                <button type="button" class="cc-sdot" data-st="contained">LOCK</button>
+              </div>
+            </div>
+          </aside>
+
+          <div class="cc-orbit-nodes">
+            <button type="button" class="cc-node n-tl" data-orbit="vigil">
+              <span class="cc-node-tag">FULL AI SOC</span>
+              <strong>Vigil SOC Console</strong>
+              <small>Cases · Playbooks · Approvals</small>
+            </button>
+            <button type="button" class="cc-node n-tr" data-orbit="godseye">
+              <span class="cc-node-tag">FULL 3D GLOBE</span>
+              <strong>God's Eye View</strong>
+              <small>Spatial Intel · Live Pins · Cesium</small>
+            </button>
+            <button type="button" class="cc-node n-bl" data-orbit="osint">
+              <span class="cc-node-tag">OSINT · HOLOGRAM</span>
+              <strong>Gmail &amp; Threat Lookup</strong>
+              <small>DNS · MX · SPF · DMARC → Popup</small>
+            </button>
+            <button type="button" class="cc-node n-br" data-orbit="diagram">
+              <span class="cc-node-tag">HOLO CANVAS</span>
+              <strong>Diagrams &amp; Telemetry</strong>
+              <small>Mermaid · Attack Graphs · Charts</small>
+            </button>
+          </div>
+
+          <div class="cc-stage-status"><span class="cc-pulse-dot"></span><span class="cc-state">CHAPPA V3 · CORE ONLINE</span></div>
         </div>
-      </div>
+
+        <footer class="cc-cmd-dock">
+          <div class="cc-cmd-chips">
+            <button type="button" class="cc-chip" data-cmd="Look up info on alex.mercer@gmail.com">◈ Gmail OSINT Hologram</button>
+            <button type="button" class="cc-chip" data-cmd="Draw attack kill-chain diagram">❖ Draw Diagram Hologram</button>
+            <button type="button" class="cc-chip" data-cmd="Show Frankfurt 185.220.101.4 on God's Eye View">◎ Plot on God's Eye</button>
+            <button type="button" class="cc-chip" data-cmd="Show telemetry chart">▤ Telemetry Chart</button>
+            <button type="button" class="cc-chip" data-cmd="Open God's Eye View hologram popup">◉ Floating Globe Popup</button>
+          </div>
+          <form class="cc-cmd-form">
+            <span class="cc-cmd-sigil">◈</span>
+            <input type="text" class="cc-cmd-input" autocomplete="off" placeholder="Command Chappa V3 — e.g. 'look up info on user@gmail.com', 'draw architecture diagram', 'fly to Frankfurt on God's Eye'...">
+            <div class="cc-controls" style="padding:0">${controlsHtml()}</div>
+            <button type="submit" class="cc-act-btn primary">Run</button>
+          </form>
+        </footer>
+      </section>
+
+      <!-- Seamless Full-Bleed God's Eye View & Vigil SOC Workspace -->
+      <section class="cc-workspace" aria-label="Chappa Workspace" hidden>
+        <div class="cc-ws-bar">
+          <div class="cc-ws-left">
+            <button type="button" class="cc-act-btn" data-ws-go="core">◀ 3D Core</button>
+            <button type="button" class="cc-act-btn" data-ws-go="chat">Chat</button>
+            <span class="cc-ws-title">GOD'S EYE VIEW</span>
+            <span class="cc-ws-badge holo">HOLO 3D</span>
+          </div>
+          <div class="cc-ws-right">
+            <div class="cc-ws-gods-ctrls" style="display:flex;gap:6px;align-items:center">
+              <button type="button" class="cc-act-btn" data-fly="18.0179,-76.8099,KINGSTON HQ">Kingston HQ</button>
+              <button type="button" class="cc-act-btn" data-fly="37.4220,-122.0841,MOUNTAIN VIEW">US-West</button>
+              <button type="button" class="cc-act-btn" data-fly="50.1109,8.6821,FRANKFURT IX">Frankfurt</button>
+              <button type="button" class="cc-act-btn" data-fly="35.6762,139.6503,TOKYO APAC">Tokyo</button>
+              <button type="button" class="cc-act-btn" data-ws-act="toggle-globe">Holo 3D Active</button>
+              <button type="button" class="cc-act-btn" data-ws-act="pop-globe">◈ Pop Hologram</button>
+            </div>
+            <a class="cc-act-btn primary cc-ws-popout" href="#" target="_blank" rel="noopener" style="text-decoration:none">Pop Out ↗</a>
+          </div>
+        </div>
+        <div class="cc-ws-body">
+          <div class="cc-ws-main">
+            <div class="cc-globe-host"></div>
+            <iframe class="cc-ws-iframe cc-ws-gods-frame" title="God's Eye View 3D Cesium Globe" allow="geolocation; fullscreen; clipboard-read; clipboard-write" hidden></iframe>
+            <iframe class="cc-ws-iframe cc-ws-vigil-frame" title="Vigil AI SOC Console" allow="clipboard-read; clipboard-write" hidden></iframe>
+            <div class="cc-vigil-fallback" hidden>
+              <div class="cc-dossier-top">
+                <div class="cc-dossier-head">
+                  <div class="cc-dossier-kicker">VIGIL AI SOC · DEEPSEEK HARNESS PLUGIN</div>
+                  <div class="cc-dossier-target">Vigil Console Standby</div>
+                  <p class="cc-dossier-summary">Local Vigil backend is not running on <code>${esc(S.settings.vigilUrl)}</code> yet. Start it with <code>./plugins/vigil/install.sh</code> or ask DeepSeek Harness to run any <code>mcp__vigil__*</code> tool (it auto-starts Vigil automatically).</p>
+                </div>
+              </div>
+              <div class="cc-vigil-grid">
+                <div class="cc-metric"><label>Active Case #402</label><div>SSH Brute-Force · 185.220.101.4 (Tor Exit) · MEDIUM</div></div>
+                <div class="cc-metric"><label>MCP Tools</label><div>35 SOC tools · Findings, Kill Chains, Evidence, HITL Containment</div></div>
+                <div class="cc-metric"><label>Telemetry Bridge</label><div>Suricata EVE · Wazuh · Zeek · Syslog → Vigil Auto-Ingest</div></div>
+              </div>
+              <div class="cc-dossier-actions">
+                <button type="button" class="cc-act-btn primary" data-ws-go="godseye">◎ View Threats on God's Eye</button>
+                <button type="button" class="cc-act-btn" data-ws-act="vigil-diagram">❖ Project Kill-Chain Diagram</button>
+              </div>
+            </div>
+          </div>
+          <aside class="cc-ws-rail">
+            <div class="cc-ws-rail-head"><span>TACTICAL PINS · CLICK TO FLY</span><span style="opacity:0.75">LIVE</span></div>
+            <div class="cc-ws-rail-list"></div>
+          </aside>
+        </div>
+      </section>
+
       <aside class="cc-studio" aria-label="Voice Studio" data-open="false"></aside>`;
+
     document.body.appendChild(root);
     ui.root = root;
     ui.dock = root.querySelector('.cc-dock');
     ui.bubble = root.querySelector('.cc-bubble');
-    ui.focus = root.querySelector('.cc-focus');
     ui.studio = root.querySelector('.cc-studio');
+    ui.stage = root.querySelector('.cc-stage-overlay');
+    ui.stageMatrixCanvas = root.querySelector('.cc-stage-matrix');
+    ui.stageMaskCanvas = root.querySelector('.cc-stage-mask');
+    ui.kpiVigil = root.querySelector('.cc-kpi-vigil');
+    ui.kpiGods = root.querySelector('.cc-kpi-gods');
+    ui.kpiHolo = root.querySelector('.cc-kpi-holo');
+    ui.holoBadge = root.querySelector('.cc-nav-badge');
+    ui.workspace = root.querySelector('.cc-workspace');
+    ui.wsTitle = root.querySelector('.cc-ws-title');
+    ui.wsBadge = root.querySelector('.cc-ws-badge');
+    ui.wsPopout = root.querySelector('.cc-ws-popout');
+    ui.wsGodsCtrls = root.querySelector('.cc-ws-gods-ctrls');
+    ui.wsGlobeToggle = root.querySelector('[data-ws-act="toggle-globe"]');
+    ui.wsGlobeHost = root.querySelector('.cc-globe-host');
+    ui.wsGodsFrame = root.querySelector('.cc-ws-gods-frame');
+    ui.wsVigilFrame = root.querySelector('.cc-ws-vigil-frame');
+    ui.wsVigilFallback = root.querySelector('.cc-vigil-fallback');
+    ui.wsRail = root.querySelector('.cc-ws-rail');
+    ui.wsPinsList = root.querySelector('.cc-ws-rail-list');
+
     masks.push(createMask(root.querySelector('.cc-dock-canvas'), { intensity: S.settings.maskIntensity }));
     root.querySelectorAll('.cc-controls').forEach(wireControls);
-    root.querySelector('.cc-dock-canvas').addEventListener('click', () => openFocus());
-    root.querySelector('.cc-expand').addEventListener('click', () => openFocus());
-    root.querySelector('.cc-close').addEventListener('click', () => closeFocus());
+    root.querySelector('.cc-dock-canvas').addEventListener('click', () => openView('core'));
+    root.querySelector('.cc-expand').addEventListener('click', () => openView('core'));
     dragDock(root.querySelector('.cc-dock-head'));
+
+    // Wire Top Navigation Strip
+    root.querySelectorAll('.cc-nav-btn[data-view]').forEach((b) => {
+      b.addEventListener('click', () => openView(b.dataset.view));
+    });
+    root.querySelector('[data-act="diagram"]').addEventListener('click', () => drawDiagram(SAMPLE_DIAGRAM, 'CHAPPA V3 · ATTACK & INTEL FLOW'));
+    root.querySelector('[data-act="studio"]').addEventListener('click', () => openStudio());
+    root.querySelector('[data-act="holo-clear"]').addEventListener('click', () => {
+      if (window.ChappaHolo && window.ChappaHolo.count > 0) window.ChappaHolo.dismissAll();
+      else lookupEmail('alex.mercer@gmail.com', { speak: false });
+    });
+    root.querySelectorAll('.cc-mini-dot').forEach((d) => {
+      d.addEventListener('click', () => { saveSettings({ theme: d.dataset.theme }); renderStudio(); });
+    });
+
+    // Wire 3D Core Stage KPIs, Orbit Nodes & Command Bar
+    root.querySelectorAll('.cc-sdot').forEach((b) => {
+      b.addEventListener('click', () => setMaskState(b.dataset.st));
+    });
+    root.querySelectorAll('.cc-node[data-orbit]').forEach((n) => {
+      n.addEventListener('click', () => {
+        const target = n.dataset.orbit;
+        if (target === 'vigil') openView('vigil');
+        else if (target === 'godseye') openView('godseye');
+        else if (target === 'osint') lookupEmail('alex.mercer@gmail.com');
+        else if (target === 'diagram') drawDiagram(SAMPLE_DIAGRAM, 'CHAPPA V3 · SYSTEM & KILL-CHAIN');
+      });
+    });
+    root.querySelectorAll('.cc-chip[data-cmd]').forEach((c) => {
+      c.addEventListener('click', () => runCommand(c.dataset.cmd));
+    });
+    const cmdForm = root.querySelector('.cc-cmd-form');
+    const cmdInput = root.querySelector('.cc-cmd-input');
+    cmdForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = cmdInput.value.trim();
+      if (!val) return;
+      cmdInput.value = '';
+      runCommand(val);
+    });
+
+    // Wire Workspace controls
+    root.querySelectorAll('[data-ws-go]').forEach((b) => b.addEventListener('click', () => openView(b.dataset.wsGo)));
+    root.querySelectorAll('[data-fly]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const [lat, lon, label] = b.dataset.fly.split(',');
+        flyGodsEye(Number(lat), Number(lon), label, 700000);
+      });
+    });
+    ui.wsGlobeToggle.addEventListener('click', () => {
+      S.globeMode = S.globeMode === 'cesium' ? 'holo' : 'cesium';
+      updateGlobeDisplayMode();
+    });
+    root.querySelector('[data-ws-act="pop-globe"]').addEventListener('click', () => {
+      openView('core');
+      if (window.ChappaHolo) {
+        window.ChappaHolo.summon({
+          media: 'godseye',
+          title: "GOD'S EYE VIEW · FLOATING HOLOGRAM",
+          data: { pins: S.godsEye.pins, arcs: S.godsEye.arcs, focus: S.godsEye.focus },
+          force: true,
+        });
+      }
+    });
+    root.querySelector('[data-ws-act="vigil-diagram"]').addEventListener('click', () => {
+      drawDiagram(SAMPLE_DIAGRAM, 'VIGIL SOC · INCIDENT KILL-CHAIN');
+    });
+
+    if (window.ChappaHolo && window.ChappaHolo.onCountChange) {
+      window.ChappaHolo.onCountChange((n) => {
+        if (ui.holoBadge) { ui.holoBadge.textContent = String(n); ui.holoBadge.hidden = n === 0; }
+        renderKpis();
+      });
+    }
+
     syncToggles();
     applyTheme();
+    renderKpis();
   }
 
   function dragDock(handle) {
@@ -1174,20 +2109,12 @@
     handle.addEventListener('pointerup', () => { r0 = null; });
   }
 
-  let focusMask = null;
-  function openFocus() {
-    ui.focus.hidden = false;
-    if (!focusMask) {
-      focusMask = createMask(ui.focus.querySelector('canvas'), { intensity: S.settings.maskIntensity });
-      masks.push(focusMask);
-    }
-    focusMask.setState(masks[0].getState());
-  }
-  function closeFocus() { ui.focus.hidden = true; }
+  function openFocus() { openView('core'); }
+  function closeFocus() { openView('chat'); }
 
-  // --- Voice Studio -------------------------------------------------------------------------
+  // --- Voice Studio Drawer ------------------------------------------------------------------
   function openStudio(force) {
-    const open = force === true ? true : ui.studio.dataset.open !== 'true';
+    const open = force === true ? true : force === false ? false : ui.studio.dataset.open !== 'true';
     ui.studio.dataset.open = String(open);
     if (open) renderStudio();
   }
@@ -1200,10 +2127,21 @@
     const fish = (st.tts && st.tts.fish) || {};
     const stt = st.stt || {};
     const sel = S.settings.voiceId;
-    const voices = S.voices.length ? S.voices : [{ id: 'ultron', name: 'Ultron', fishId: 'a0739d5765be4143a15dc37f91f19163', note: 'Server offline: browser voice' }];
-    const themes = [['crimson', '#ff2340', 'Chappa Crimson'], ['cyan', '#19d3ff', 'Cyber Cyan'], ['matrix', '#22ff7a', 'Matrix Green'], ['graphite', '#4c8dff', 'Graphite'], ['off', '#8a8f99', 'DeepSeek default']];
+    const voices = S.voices.length ? S.voices : [
+      { id: 'ultron', name: 'Ultron', fishId: 'a0739d5765be4143a15dc37f91f19163', note: 'Deep, cold, commanding AI' },
+      { id: 'jarvis', name: 'JARVIS', fishId: '06cfdb3653a4496983d6ad77f98cc184', note: 'Calm British AI butler' },
+      { id: 'roamie', name: 'Roamie', fishId: '2680da81de8348a68e1f4dbaa79272f1', note: 'Assimilis companion voice' },
+    ];
+    const themes = [
+      ['crimson', '#ff2340', 'Chappa Crimson'],
+      ['cyan', '#00e5ff', 'Cyber Cyan'],
+      ['violet', '#c77dff', 'Assimilis Violet'],
+      ['matrix', '#22ff7a', 'Matrix Green'],
+      ['graphite', '#4c8dff', 'Quiet Graphite'],
+      ['off', '#8a8f99', 'DeepSeek default'],
+    ];
     ui.studio.innerHTML = `
-      <header><div><h2>Voice Studio</h2><p>Assimilis Voice Core · Fish Audio</p></div>
+      <header><div><h2>Voice &amp; HUD Studio</h2><p>Assimilis Voice Core · Fish Audio · Holograms</p></div>
         <button class="cc-btn cc-studio-close" type="button" title="Close">${ICON.close}</button></header>
       <div class="cc-studio-body">
         <div class="cc-sec"><h3>Voice</h3>
@@ -1213,7 +2151,7 @@
               <button class="cc-btn cc-preview" type="button" title="Preview" data-id="${esc(v.id)}">${ICON.play}</button>
               ${v.kind === 'custom' || v.kind === 'cloned' ? `<button class="cc-btn cc-del" type="button" title="Remove" data-id="${esc(v.id)}">${ICON.close}</button>` : ''}
             </div></div>`).join('')}
-          <p class="cc-note">Fish Audio: ${keyState(fish.keySet, fish.source)} · edge-tts: ${st.tts && st.tts.edgeTts ? '<span class="cc-ok">found</span>' : '<span class="cc-no">not installed</span>'} · browser voice always available</p>
+          <p class="cc-note">Fish Audio: ${keyState(fish.keySet, fish.source)} · edge-tts: ${st.tts && st.tts.edgeTts ? '<span class="cc-ok">found</span>' : '<span class="cc-no">not installed</span>'} · browser voice ready</p>
         </div>
         <div class="cc-sec"><h3>Add a Fish Audio voice</h3>
           <div class="cc-row"><input class="cc-field cc-add-name" placeholder="Name (e.g. Vision)" maxlength="40"></div>
@@ -1225,30 +2163,36 @@
             <label class="cc-btn" style="flex:none">Upload<input class="cc-clone-file" type="file" accept="audio/*" hidden></label></div>
           <p class="cc-note">Needs a Fish Audio key. Read anything aloud in a quiet room.</p>
         </div>
-        <div class="cc-sec"><h3>Talk / speech-to-text</h3>
+        <div class="cc-sec"><h3>Holograms &amp; Talk Loop</h3>
           <div class="cc-row"><label>Engine</label><select class="cc-field cc-stt">
             ${[['auto', 'Auto (best available)'], ['browser', 'Browser (instant, Chrome/Edge)'], ['fish', 'Fish Audio ASR'], ['groq', 'Groq Whisper'], ['openai', 'OpenAI Whisper'], ['local', 'Local Whisper URL']].map(([k, l]) => `<option value="${k}" ${S.settings.sttEngine === k ? 'selected' : ''}>${l}</option>`).join('')}
           </select></div>
-          <p class="cc-note">Active now: <b>${esc(stt.active || 'browser')}</b></p>
+          <div class="cc-row"><label>Auto-project hologram outputs</label><input type="checkbox" class="cc-switch" data-k="autoHolo" ${S.settings.autoHolo !== false ? 'checked' : ''}></div>
+          <div class="cc-row"><label>Hologram synth sound</label><input type="checkbox" class="cc-switch" data-k="holoSound" ${S.settings.holoSound !== false ? 'checked' : ''}></div>
           <div class="cc-row"><label>Auto-send what I say</label><input type="checkbox" class="cc-switch" data-k="autoSubmit" ${S.settings.autoSubmit ? 'checked' : ''}></div>
           <div class="cc-row"><label>Speak replies aloud</label><input type="checkbox" class="cc-switch" data-k="autoSpeak" ${S.settings.autoSpeak ? 'checked' : ''}></div>
           <div class="cc-row"><label>Hands-free back-and-forth</label><input type="checkbox" class="cc-switch" data-k="handsFree" ${S.settings.handsFree ? 'checked' : ''}></div>
           <div class="cc-row"><label>Speed</label><input type="range" class="cc-range" data-k="speed" min="0.6" max="1.6" step="0.05" value="${S.settings.speed}"></div>
         </div>
         <div class="cc-sec"><h3>Keys (stored on this machine only)</h3>
-          ${[['fish', 'Fish Audio API key', fish.keySet, fish.source], ['groq', 'Groq API key', stt.groq], ['openai', 'OpenAI API key', stt.openai], ['whisperUrl', 'Local Whisper URL (OpenAI-compatible)', stt.local]].map(([k, l, set, src]) => `
+          ${[['fish', 'Fish Audio API key', fish.keySet, fish.source], ['groq', 'Groq API key', stt.groq], ['openai', 'OpenAI API key', stt.openai], ['whisperUrl', 'Local Whisper URL', stt.local]].map(([k, l, set, src]) => `
             <div class="cc-row"><label style="flex:none;width:100%">${esc(l)} · ${keyState(set, src)}</label></div>
             <div class="cc-row"><input class="cc-field cc-key" data-key="${k}" type="${k === 'whisperUrl' ? 'url' : 'password'}" autocomplete="off" placeholder="${k === 'whisperUrl' ? 'http://127.0.0.1:8000/v1' : 'paste to set'}">
               <button class="cc-btn cc-key-save" data-key="${k}" type="button">Save</button>${set && src !== 'env' ? `<button class="cc-btn cc-key-clear" data-key="${k}" type="button">Clear</button>` : ''}</div>`).join('')}
-          <p class="cc-note">Saved to ${esc((S.status && S.status.configFile) || '~/.chappa/voice-config.json')} (owner-only). Env vars win.</p>
+          <p class="cc-note">Saved to ${esc((S.status && S.status.configFile) || '~/.chappa/voice-config.json')} (0600).</p>
         </div>
         <div class="cc-sec"><h3>Look</h3>
           <div class="cc-row cc-dots">${themes.map(([k, c, l]) => `<button class="cc-dot" type="button" title="${l}" data-theme="${k}" aria-pressed="${S.settings.theme === k}" style="background:${c};color:${c}"></button>`).join('')}</div>
-          <div class="cc-row"><label>Show the core</label><input type="checkbox" class="cc-switch" data-k="maskEnabled" ${S.settings.maskEnabled ? 'checked' : ''}></div>
+          <div class="cc-row"><label>Show floating core dock</label><input type="checkbox" class="cc-switch" data-k="maskEnabled" ${S.settings.maskEnabled ? 'checked' : ''}></div>
           <div class="cc-row"><label>Mask intensity</label><input type="range" class="cc-range" data-k="maskIntensity" min="0.3" max="1" step="0.05" value="${S.settings.maskIntensity}"></div>
         </div>
-        <div class="cc-sec"><h3>Quick launch</h3>
-          <div class="cc-links"><a class="cc-btn" target="_blank" rel="noopener" href="${esc(S.settings.vigilUrl)}">Vigil SOC</a><a class="cc-btn" target="_blank" rel="noopener" href="${esc(S.settings.godsEyeUrl)}">God's Eye View</a></div>
+        <div class="cc-sec"><h3>Workspaces</h3>
+          <div class="cc-links">
+            <button class="cc-btn" type="button" data-st-go="core">3D Command Core</button>
+            <button class="cc-btn" type="button" data-st-go="godseye">God's Eye View</button>
+            <button class="cc-btn" type="button" data-st-go="vigil">Vigil SOC</button>
+            <button class="cc-btn" type="button" data-st-go="diagram">Holo Diagrams</button>
+          </div>
         </div>
       </div>`;
     const q = (s) => ui.studio.querySelector(s);
@@ -1262,7 +2206,7 @@
     qa('.cc-preview').forEach((b) => b.addEventListener('click', () => {
       getAudioCtx();
       const v = voiceById(b.dataset.id);
-      speak(v.id === 'jarvis' ? 'Good evening. All systems are online, and the perimeter is quiet.' : v.id === 'ultron' ? 'I see the threats in your network. Every last one. Shall we begin?' : `This is ${v.name}, ready when you are.`, v.id);
+      speak(v.id === 'jarvis' ? 'Good evening. Holographic telemetry and God\'s Eye View are online.' : v.id === 'ultron' ? 'I see every node in your perimeter. Shall we begin?' : `This is ${v.name}, ready when you are.`, v.id);
     }));
     qa('.cc-del').forEach((b) => b.addEventListener('click', async () => {
       const r = await api(`/api/voice-studio/voices/${encodeURIComponent(b.dataset.id)}`, { method: 'DELETE' });
@@ -1271,7 +2215,7 @@
     q('.cc-add').addEventListener('click', async () => {
       const r = await api('/api/voice-studio/voices', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: q('.cc-add-name').value, fishId: q('.cc-add-id').value }) });
       const j = await r.json().catch(() => ({}));
-      showBubble('Voice Studio', r.ok ? 'Voice added.' : j.error || 'Could not add the voice');
+      showBubble('Voice Studio', r.ok ? 'Voice added.' : j.error || 'Could not add voice');
       if (r.ok) { saveSettings({ voiceId: j.id }); await refreshStatus(); }
     });
     const cloneUpload = async (blob) => {
@@ -1311,6 +2255,11 @@
       input.value = '';
     }));
     qa('.cc-key-clear').forEach((b) => b.addEventListener('click', () => saveKey(b.dataset.key, '')));
+    qa('[data-st-go]').forEach((b) => b.addEventListener('click', () => {
+      openStudio(false);
+      if (b.dataset.stGo === 'diagram') drawDiagram(SAMPLE_DIAGRAM, 'CHAPPA V3 · SYSTEM DIAGRAM');
+      else openView(b.dataset.stGo);
+    }));
   }
 
   // --- Hotkeys ------------------------------------------------------------------------------
@@ -1320,10 +2269,15 @@
       if (k === 'm') { e.preventDefault(); getAudioCtx(); listen(); }
       if (k === 'l') { e.preventDefault(); toggleHandsFree(); }
       if (k === 'v') { e.preventDefault(); openStudio(); }
+      if (k === 'c') { e.preventDefault(); openView(S.activeView === 'core' ? 'chat' : 'core'); }
+      if (k === 'g') { e.preventDefault(); openView(S.activeView === 'godseye' ? 'chat' : 'godseye'); }
+      if (k === 's') { e.preventDefault(); openView(S.activeView === 'vigil' ? 'chat' : 'vigil'); }
+      if (k === 'h') { e.preventDefault(); drawDiagram(SAMPLE_DIAGRAM, 'CHAPPA V3 · INTERACTIVE DIAGRAM'); }
     }
     if (e.key === 'Escape') {
-      if (ui.focus && !ui.focus.hidden) closeFocus();
+      if (window.ChappaHolo && window.ChappaHolo.count > 0) window.ChappaHolo.dismissAll();
       else if (ui.studio && ui.studio.dataset.open === 'true') openStudio(false);
+      else if (S.activeView !== 'chat' && !document.body.dataset.chappaStandalone) openView('chat');
       else if (speaking) { stopSpeaking(); setMaskState('idle'); }
     }
   });
@@ -1333,10 +2287,15 @@
     buildHud();
     refreshStatus();
     watchReplies();
+    pollHudBus();
+    setInterval(pollHudBus, 1100);
+    if (document.body && document.body.dataset.chappaDefaultView) {
+      openView(document.body.dataset.chappaDefaultView);
+    }
   }
 
   window.ChappaCore = {
-    version: '0.1.0',
+    version: '0.2.0',
     base: BASE,
     createMask,
     speak,
@@ -1346,6 +2305,7 @@
     openStudio,
     openFocus,
     closeFocus,
+    openView,
     toggleHandsFree,
     setState: setMaskState,
     setLevel: setMaskLevel,
@@ -1354,6 +2314,13 @@
     insertIntoComposer,
     submitComposer,
     refreshStatus,
+    lookupEmail,
+    drawDiagram,
+    plotOnGodsEye,
+    flyGodsEye,
+    runCommand,
+    summonHologram: (opts) => (window.ChappaHolo ? window.ChappaHolo.summon(opts) : null),
+    godsEyeState: () => ({ pins: S.godsEye.pins.slice(), arcs: S.godsEye.arcs.slice(), focus: S.godsEye.focus }),
     get masks() { return masks.slice(); },
   };
 

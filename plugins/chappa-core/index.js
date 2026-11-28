@@ -26,8 +26,16 @@ import {
 export const name = 'chappa-core';
 
 const BUNDLED_SKILL_RANK = 600;
+const SERVER_NAME = 'chappa-core';
 const SKILL_ENTRY = fileURLToPath(new URL('./skills/chappa-core/SKILL.md', import.meta.url));
+const MCP_ENTRY = fileURLToPath(new URL('./hud_mcp.mjs', import.meta.url));
 const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u;
+
+const GUIDANCE = [
+  'Tools named `mcp__chappa-core__*` control the Chappa Core futuristic Hologram HUD, Diagram Engine, and God\'s Eye View bridge.',
+  'When the user asks to look up info on an email/Gmail, inspect an IOC, draw a diagram/architecture/kill-chain, visualize metrics, or show results on God\'s Eye View, project the result as a live hologram popup using `mcp__chappa-core__chappa_lookup_email`, `mcp__chappa-core__chappa_summon_hologram`, `mcp__chappa-core__chappa_draw_diagram`, or `mcp__chappa-core__chappa_godseye_plot` (or switch workspaces seamlessly with `mcp__chappa-core__chappa_switch_view`).',
+  'Standard fenced `mermaid`, `svg`, `chart`, and `chappa-holo` blocks in your reply are also rendered automatically into interactive hologram popups.',
+].join(' ');
 
 /**
  * Parse simple single-line YAML frontmatter scalars from a SKILL.md file without external dependencies.
@@ -70,7 +78,7 @@ export function createSkillProvider(entryPath = SKILL_ENTRY) {
   const raw = readFileSync(entryPath, 'utf8');
   const { meta, body } = parseSkillDocument(raw);
   const skillName = String(meta.name || 'chappa-core');
-  const description = String(meta.description || 'Chappa V2 HUD, 3D Hacker Mask, Fish Audio (Ultron/JARVIS), Voice Studio, and Talk loop.');
+  const description = String(meta.description || 'Chappa V3 Holographic Command Core, 3D Hacker Mask, Assimilis Hologram Popups, Interactive Diagrams, God\'s Eye View bridge, Fish Audio Voice Studio, and Talk loop.');
   const directory = path.dirname(entryPath);
   const descriptor = {
     name: skillName,
@@ -101,7 +109,22 @@ export function resolvePluginConfig(raw = {}) {
 }
 
 /**
- * Build the `webserver/index-inject` rows that install the Chappa Core theme, HUD, and client script.
+ * Build the `ctx.mcpManager.register()` entry for the Chappa Core HUD MCP server.
+ * @returns {Record<string, unknown>} Managed stdio MCP server entry.
+ */
+export function buildHudMcpEntry() {
+  return {
+    transport: 'stdio',
+    command: process.execPath,
+    args: [MCP_ENTRY],
+    env: process.env.CHAPPA_HOME ? { CHAPPA_HOME: process.env.CHAPPA_HOME } : {},
+    startupTimeoutMs: 15_000,
+    toolLoading: 'eager',
+  };
+}
+
+/**
+ * Build the `webserver/index-inject` rows that install the Chappa Core theme, Hologram HUD, 3D Globe, and client script.
  * @param {{ basePath?: string, theme?: string }} [opts] - Resolved plugin config.
  * @returns {Array<Record<string, unknown>>} IndexInjection rows.
  */
@@ -109,18 +132,20 @@ export function buildIndexInjections(opts = {}) {
   const basePath = opts.basePath || BASE_PATH;
   const cfg = loadConfig();
   const settings = opts.theme ? { ...cfg.settings, theme: opts.theme } : cfg.settings;
-  const css = `${readAsset('theme.css')}\n${readAsset('chappa-core.css')}`.replaceAll('</style', '<\\/style');
+  const css = `${readAsset('theme.css')}\n${readAsset('chappa-core.css')}\n${readAsset('chappa-holo.css')}`.replaceAll('</style', '<\\/style');
   const themeAttr = JSON.stringify(String(settings.theme || 'crimson')).replaceAll('<', '\\u003c');
   return [
     { kind: 'global', name: '__CHAPPA_CORE__', value: { base: basePath, settings } },
     { kind: 'style', text: css },
     { kind: 'script', placement: 'head', text: `document.documentElement.setAttribute('data-chappa-theme', ${themeAttr});` },
+    { kind: 'script-src', placement: 'body', src: `${basePath}/assets/chappa-globe.js` },
+    { kind: 'script-src', placement: 'body', src: `${basePath}/assets/chappa-holo.js` },
     { kind: 'script-src', placement: 'body', src: `${basePath}/assets/chappa-core.js` },
   ];
 }
 
 /**
- * Mount Chappa Core routes, index injections, and bundled skill on a Cordis context.
+ * Mount Chappa Core routes, index injections, HUD MCP server, system prompt guidance, and bundled skill on a Cordis context.
  * @param {any} ctx - Cordis plugin context.
  * @param {Record<string, unknown>} [rawConfig] - Plugin configuration from cordis.patch.yml.
  */
@@ -143,6 +168,7 @@ export function apply(ctx, rawConfig = {}) {
   }
 
   const registerRoutes = (scope) => {
+    if (!scope.webServer) return;
     const dispose = scope.webServer.register({
       kind: 'prefix',
       auth: 'required',
@@ -155,18 +181,46 @@ export function apply(ctx, rawConfig = {}) {
   };
 
   const registerSkill = (scope) => {
+    if (!scope.skills) return;
     const dispose = scope.skills.registerProvider(() => createSkillProvider(SKILL_ENTRY));
     if (typeof dispose === 'function' && typeof scope.effect === 'function') {
       scope.effect(() => dispose, 'chappa-core: bundled skill provider');
     }
   };
 
+  const registerMcp = (scope) => {
+    if (!scope.mcpManager) return;
+    const dispose = scope.mcpManager.register(SERVER_NAME, buildHudMcpEntry());
+    if (typeof dispose === 'function' && typeof scope.effect === 'function') {
+      scope.effect(() => dispose, 'chappa-core: HUD MCP server');
+    }
+  };
+
+  const registerPrompt = (scope) => {
+    if (!scope.systemPrompt) return;
+    const order = typeof scope.systemPrompt.getSectionOrder === 'function'
+      ? scope.systemPrompt.getSectionOrder('MCP_SERVERS')
+      : 0;
+    const dispose = scope.systemPrompt.section({
+      name: SERVER_NAME,
+      order,
+      text: GUIDANCE,
+    });
+    if (typeof dispose === 'function' && typeof scope.effect === 'function') {
+      scope.effect(() => dispose, 'chappa-core: system prompt guidance');
+    }
+  };
+
   if (typeof ctx.inject === 'function') {
     ctx.inject(['webServer'], registerRoutes);
     ctx.inject(['skills'], registerSkill);
+    ctx.inject(['mcpManager'], registerMcp);
+    ctx.inject(['systemPrompt'], registerPrompt);
   } else {
     if (ctx.webServer) registerRoutes(ctx);
     if (ctx.skills) registerSkill(ctx);
+    if (ctx.mcpManager) registerMcp(ctx);
+    if (ctx.systemPrompt) registerPrompt(ctx);
   }
 }
 
@@ -174,6 +228,7 @@ export default {
   name,
   apply,
   resolvePluginConfig,
+  buildHudMcpEntry,
   buildIndexInjections,
   createSkillProvider,
   parseSkillDocument,

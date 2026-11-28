@@ -3,13 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "license": "MIT",
-  "description": "Chappa V2 Crimson OLED HUD, sharply defined 3D binary Hacker Mask, and Assimilis Voice Core (Fish Audio with Ultron/JARVIS/Roamie presets, Voice Studio cloning/management, and back-and-forth Talk-to-Text loop) for DeepSeek Harness.",
+  "description": "Chappa V3 Holographic Command Core: Chappa V2 3D binary Hacker Mask, Assimilis-style JARVIS hologram popups (OSINT dossiers, interactive diagrams, telemetry charts), seamless God's Eye View & Vigil SOC switching, and Fish Audio Voice Studio for DeepSeek Harness.",
   "type": "module",
   "main": "./index.js",
   "icon": "./icon.svg",
   "exports": {
     ".": "./index.js",
     "./voice-core": "./voice_core.mjs",
+    "./hud-bus": "./hud_bus.mjs",
+    "./hud-mcp": "./hud_mcp.mjs",
     "./server": "./server.mjs",
     "./package.json": "./package.json",
     "./cordis.patch.yml": "./cordis.patch.yml"
@@ -17,6 +19,8 @@
   "files": [
     "index.js",
     "voice_core.mjs",
+    "hud_bus.mjs",
+    "hud_mcp.mjs",
     "server.mjs",
     "client",
     "cordis.patch.yml",

@@ -1,0 +1,1009 @@
+/* ==========================================================================================
+ * Chappa V3 Holographic Command Core & Assimilis JARVIS Popup Stage (@chappa/core)
+ *
+ * Combines:
+ *   1. Assimilis / JARVIS 3D perspective hologram popups (fly-in, SVG perimeter trace, corner
+ *      reticles, hex dissolve, laser scan sweep, RGB chroma glitch, boot ticker, drag/resize).
+ *   2. Chappa V2 Full-Bleed 3D Core stage (Matrix rain, orbital KPI telemetry HUD, 4 orbital
+ *      quick-launch nodes, floating futuristic command & voice bar).
+ *   3. Seamless Full-Bleed God's Eye View & Vigil AI SOC workspaces with tactical pin rail.
+ *   4. Structured OSINT Dossier cards, Interactive Diagram Studio, and Telemetry Charts.
+ * ======================================================================================== */
+
+#chappa-core-root {
+  --cc-holo: var(--chappa-accent, #ff2340);
+  --cc-holo-2: var(--chappa-accent-2, #ff6b7d);
+  --cc-holo-rgb: var(--chappa-accent-rgb, 255, 35, 64);
+  --cc-holo-bg: var(--chappa-holo-bg, rgba(14, 4, 8, 0.93));
+  --cc-holo-dim: rgba(var(--cc-holo-rgb), 0.38);
+  --cc-ok: #2ee59d;
+  --cc-warn: #ffb84d;
+  --cc-danger: #ff3b5c;
+}
+
+/* --- Compact Top Floating Tactical Strip (visible over DeepSeek Harness chat) ------------- */
+.cc-nav-strip {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: auto;
+  z-index: 2147483040;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(var(--cc-holo-rgb), 0.14), rgba(8, 6, 12, 0.88));
+  border: 1px solid rgba(var(--cc-holo-rgb), 0.42);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.6), 0 0 calc(24px * var(--cc-glow)) rgba(var(--cc-holo-rgb), 0.22);
+  backdrop-filter: blur(16px) saturate(1.25);
+  max-width: calc(100vw - 24px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.cc-nav-strip::-webkit-scrollbar { display: none; }
+.cc-nav-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 8px 0 4px;
+  border-right: 1px solid rgba(var(--cc-holo-rgb), 0.25);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  font-size: 10.5px;
+  color: #fff;
+  white-space: nowrap;
+}
+.cc-pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--cc-holo);
+  box-shadow: 0 0 calc(12px * var(--cc-glow)) var(--cc-holo);
+  flex: none;
+}
+.cc-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #cfd5e2;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.cc-nav-btn:hover {
+  color: #fff;
+  background: rgba(var(--cc-holo-rgb), 0.14);
+  border-color: rgba(var(--cc-holo-rgb), 0.35);
+}
+.cc-nav-btn[aria-pressed="true"],
+.cc-nav-btn.active {
+  color: #fff;
+  background: rgba(var(--cc-holo-rgb), 0.28);
+  border-color: var(--cc-holo);
+  box-shadow: 0 0 calc(14px * var(--cc-glow)) rgba(var(--cc-holo-rgb), 0.4);
+}
+.cc-nav-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--cc-holo);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 800;
+}
+.cc-nav-badge[hidden] { display: none; }
+.cc-nav-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-left: 6px;
+  border-left: 1px solid rgba(var(--cc-holo-rgb), 0.24);
+}
+.cc-mini-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.3);
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.12s;
+}
+.cc-mini-dot:hover { transform: scale(1.22); }
+.cc-mini-dot[aria-pressed="true"] { border-color: #fff; box-shadow: 0 0 8px currentColor; transform: scale(1.16); }
+
+/* --- Full-Bleed Chappa V2 / V3 3D Command Core Stage -------------------------------------- */
+.cc-stage-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: auto;
+  z-index: 2147483010;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--chappa-bg, #050205);
+  background-image:
+    radial-gradient(circle at 50% 47%, rgba(var(--cc-holo-rgb), calc(0.18 * var(--cc-glow))), rgba(var(--cc-holo-rgb), calc(0.05 * var(--cc-glow))) 44%, var(--chappa-bg, #050205) 78%);
+  overflow: hidden;
+}
+.cc-stage-overlay[hidden] { display: none; }
+.cc-stage-overlay::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgba(var(--cc-holo-rgb), calc(0.05 * var(--cc-glow))) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(var(--cc-holo-rgb), calc(0.05 * var(--cc-glow))) 1px, transparent 1px);
+  background-size: 52px 52px;
+  opacity: 0.72;
+}
+.cc-stage-overlay::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(0deg, transparent 0 3px, rgba(var(--cc-holo-rgb), calc(0.03 * var(--cc-glow))) 3px 4px);
+}
+.cc-stage-body {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.cc-stage-matrix,
+.cc-stage-mask {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.cc-stage-matrix { pointer-events: none; z-index: 1; opacity: 0.75; }
+.cc-stage-mask { z-index: 2; cursor: grab; }
+.cc-stage-mask:active { cursor: grabbing; }
+
+/* Floating Top-Left Live Telemetry KPI HUD (Chappa V2 heritage) */
+.cc-kpi-hud {
+  position: absolute;
+  top: 58px;
+  left: 16px;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 226px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: var(--cc-holo-bg);
+  border: 1px solid rgba(var(--cc-holo-rgb), 0.42);
+  box-shadow: -3px 0 0 var(--cc-holo-2), 0 14px 36px rgba(0, 0, 0, 0.65), 0 0 calc(20px * var(--cc-glow)) rgba(var(--cc-holo-rgb), 0.14);
+  backdrop-filter: blur(14px);
+}
+.cc-kpi { display: flex; flex-direction: column; gap: 2px; }
+.cc-kpi-k { font-size: 9px; letter-spacing: 0.14em; color: var(--cc-holo-2); text-transform: uppercase; opacity: 0.9; }
+.cc-kpi b { font-size: 11.5px; color: #fff; font-weight: 700; }
+.cc-kpi b.live { color: var(--cc-ok); }
+.cc-kpi b.warn { color: var(--cc-warn); }
+.cc-state-dots { display: flex; gap: 4px; margin-top: 3px; }
+.cc-sdot {
+  padding: 3px 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(var(--cc-holo-rgb), 0.38);
+  background: rgba(var(--cc-holo-rgb), 0.1);
+  color: #e2e7f0;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+.cc-sdot:hover { border-color: var(--cc-holo-2); color: #fff; }
+.cc-sdot.active {
+  background: rgba(var(--cc-holo-rgb), 0.36);
+  border-color: var(--cc-holo-2);
+  color: #fff;
+  box-shadow: 0 0 calc(12px * var(--cc-glow)) rgba(var(--cc-holo-rgb), 0.5);
+}
+
+/* Assimilis-Core Symmetric Orbital Ring Nodes around the 3D Hacker Mask */
+.cc-orbit-nodes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+.cc-node {
+  position: absolute;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  width: 204px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: var(--cc-holo-bg);
+  border: 1px solid rgba(var(--cc-holo-rgb), 0.46);
+  box-shadow: -3px 0 0 var(--cc-holo-2), 0 14px 32px rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(12px);
+  color: #eef1f7;
+  cursor: pointer;
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  text-align: left;
+}
+.cc-node:hover {
+  transform: translateY(-3px) scale(1.02);
+  border-color: var(--cc-holo-2);
+  box-shadow: -3px 0 0 #fff, 0 0 calc(24px * var(--cc-glow)) rgba(var(--cc-holo-rgb), 0.42), 0 16px 36px rgba(0, 0, 0, 0.72);
+}
+.cc-node-tag { font-size: 9px; font-weight: 800; letter-spacing: 0.14em; color: var(--cc-holo-2); text-transform: uppercase; }
+.cc-node strong { font-size: 13px; font-weight: 700; color: #fff; font-family: system-ui, -apple-system, Segoe UI, sans-serif; }
+.cc-node small { font-size: 10px; color: #9fa8b8; }
+.cc-node.n-tl { top: 24%; left: max(258px, calc(50% - 418px)); }
+.cc-node.n-tr { top: 24%; right: max(36px, calc(50% - 418px)); }
+.cc-node.n-bl { bottom: 18%; left: max(258px, calc(50% - 418px)); }
+.cc-node.n-br { bottom: 18%; right: max(36px, calc(50% - 418px)); }
+
+.cc-stage-status {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(8, 6, 12, 0.78);
+  border: 1px solid rgba(var(--cc-holo-rgb), 0.32);
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  color: var(--cc-holo-2);
+  text-transform: uppercase;
+  text-shadow: 0 0 calc(10px * var(--cc-glow)) rgba(var(--cc-holo-rgb), 0.75);
+}
+
+/* Bottom Futuristic Holographic Command & Voice Dock */
+.cc-cmd-dock {
+  position: relative;
+  z-index: 16;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 18px 14px;
+  background: linear-gradient(180deg, rgba(8, 6, 12, 0.72), rgba(7, 4, 10, 0.96));
+  border-top: 1px solid rgba(var(--cc-holo-rgb), 0.36);
+  backdrop-filter: blur(16px);
+}
+.cc-cmd-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.cc-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--cc-holo-rgb), 0.32);
+  background: rgba(var(--cc-holo-rgb), 0.08);
+  color: #dce2ee;
+  font-size: 10.5px;
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s, transform 0.12s;
+}
+.cc-chip:hover {
+  background: rgba(var(--cc-holo-rgb), 0.24);
+  border-color: var(--cc-holo-2);
+  color: #fff;
+  transform: translateY(-1px);
+}
+.cc-cmd-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 920px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 6px 10px;
+  border-radius: 14px;
+  background: rgba(14, 10, 18, 0.92);
+  border: 1px solid rgba(var(--cc-holo-rgb), 0.45);
+  box-shadow: 0 0 calc(26px * var(--cc-glow)) rgba(var(--cc-holo-rgb), 0.18), inset 0 0 24px rgba(var(--cc-holo-rgb), 0.06);
+}
+.cc-cmd-sigil {
+  color: var(--cc-holo-2);
+  font-size: 15px;
+  padding: 0 4px;
+  text-shadow: 0 0 calc(10px * var(--cc-glow)) var(--cc-holo);
+}
+.cc-cmd-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 34px;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: #fff;
+  font-family: system-ui, -apple-system, Segoe UI, sans-serif;
+  font-size: 13.5px;
+}
+.cc-cmd-input::placeholder { color: #8b94a6; }
+
+/* --- Full-Bleed Embedded Workspace (God's Eye View & Vigil AI SOC) ------------------------ */
+.cc-workspace {
+  position: fixed;
+  inset: 0;
+  padding-top: 50px;
+  z-index: 2147483020;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--chappa-bg, #050308);
+}
+.cc-workspace[hidden] { display: none; }
+.cc-ws-bar {
+  height: 44px;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 14px;
+  background: var(--cc-holo-bg);
+  border-top: 1px solid rgba(var(--cc-holo-rgb), 0.25);
+  border-bottom: 1px solid rgba(var(--cc-holo-rgb), 0.4);
+  backdrop-filter: blur(12px);
+}
+.cc-ws-left, .cc-ws-right { display: flex; align-items: center; gap: 7px; flex-wrap: nowrap; overflow-x: auto; }
+.cc-ws-bar .cc-act-btn { white-space: nowrap; padding: 5px 10px; }
+.cc-ws-title { font-size: 11.5px; font-weight: 800; letter-spacing: 0.12em; color: #fff; white-space: nowrap; }
+.cc-ws-badge {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(46, 229, 157, 0.55);
+  background: rgba(46, 229, 157, 0.14);
+  color: #7df6c6;
+  white-space: nowrap;
+}
+.cc-ws-badge.holo {
+  border-color: rgba(var(--cc-holo-rgb), 0.55);
+  background: rgba(var(--cc-holo-rgb), 0.16);
+  color: var(--cc-holo-2);
+}
+.cc-ws-body {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+.cc-ws-main {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  background: radial-gradient(circle at 48% 50%, rgba(var(--cc-holo-rgb), 0.12), #03040a 72%);
+}
+.cc-ws-iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #03040a;
+}
+.cc-ws-iframe[hidden] { display: none; }
+.cc-globe-host {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.cc-globe-host[hidden] { display: none; }
+.cc-ws-rail {
+  width: 320px;
+  max-width: 38vw;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--cc-holo-bg);
+  border-left: 1px solid rgba(var(--cc-holo-rgb), 0.34);
+  overflow: hidden;
+}
+.cc-ws-rail[hidden] { display: none; }
+.cc-ws-rail-head {
+  padding: 11px 13px;
+  border-bottom: 1px solid rgba(var(--cc-holo-rgb), 0.24);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--cc-holo-2);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.cc-ws-rail-list {
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cc-pin-card {
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(var(--cc-holo-rgb), 0.26);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, transform 0.12s;
+}
+.cc-pin-card:hover {
+  border-color: var(--cc-holo-2);
+  background: rgba(var(--cc-holo-rgb), 0.12);
+  transform: translateX(-2px);
+}
+.cc-pin-card.critical, .cc-pin-card.high { border-left: 3px solid var(--cc-danger); }
+.cc-pin-card.medium { border-left: 3px solid var(--cc-warn); }
+.cc-pin-card.ok { border-left: 3px solid var(--cc-ok); }
+.cc-pin-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 3px; }
+.cc-pin-head b { color: #fff; font-size: 11.5px; }
+.cc-pin-head span { font-size: 9.5px; color: var(--cc-holo-2); }
+.cc-pin-meta { font-size: 10.5px; color: #9fa7b7; line-height: 1.4; }
+.cc-vigil-fallback {
+  position: absolute;
+  inset: 0;
+  padding: 28px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.cc-vigil-fallback[hidden] { display: none; }
+.cc-vigil-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+/* ==========================================================================================
+ * Assimilis / JARVIS Hologram Popup Stage (#cc-holo-stage)
+ * ======================================================================================== */
+#cc-holo-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483050;
+  pointer-events: none;
+  perspective: 1250px;
+  transform-style: preserve-3d;
+  overflow: hidden;
+}
+#cc-holo-stage.has-fullscreen { z-index: 2147483100; }
+
+.cc-holo {
+  position: absolute;
+  pointer-events: auto;
+  transform-style: preserve-3d;
+  --enterRotY: -18deg;
+  --bankX: 0px;
+  width: min(66vw, 900px);
+  height: min(69vh, 610px);
+  left: 50%;
+  top: 47%;
+  translate: -50% -50%;
+  background: var(--cc-holo-bg);
+  border: 1px solid var(--cc-holo-dim);
+  box-shadow:
+    0 0 calc(42px * var(--cc-glow)) rgba(var(--cc-holo-rgb), 0.28),
+    inset 0 0 calc(56px * var(--cc-glow)) rgba(var(--cc-holo-rgb), 0.08),
+    0 24px 64px rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(16px) saturate(1.25);
+  clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 18px 100%, 0 calc(100% - 18px));
+  animation: ccHoloApproach 0.62s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.cc-holo.pos-left { left: 26%; --enterRotY: 36deg; --bankX: -48vw; width: min(44vw, 560px); height: min(58vh, 500px); }
+.cc-holo.pos-right { left: 74%; --enterRotY: -36deg; --bankX: 48vw; width: min(44vw, 560px); height: min(58vh, 500px); }
+.cc-holo.moved { translate: none; }
+.cc-holo.shape-glass { clip-path: none; border-radius: 16px; }
+.cc-holo.shape-pill { clip-path: none; border-radius: 30px; }
+.cc-holo.shape-minimal { clip-path: none; border-color: rgba(var(--cc-holo-rgb), 0.16); box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55); }
+.cc-holo.full {
+  left: 2.5vw !important;
+  top: 54px !important;
+  width: 95vw !important;
+  height: calc(100vh - 70px) !important;
+  translate: none !important;
+}
+.cc-holo.fullscreen, .cc-holo:fullscreen {
+  position: fixed !important;
+  inset: 0 !important;
+  left: 0 !important;
+  top: 0 !important;
+  width: 100vw !important;
+  height: 100dvh !important;
+  translate: none !important;
+  clip-path: none !important;
+  border-radius: 0 !important;
+  border: 0 !important;
+  z-index: 2147483100 !important;
+  animation: none !important;
+}
+.cc-holo.fullscreen .cc-holo-frame,
+.cc-holo.fullscreen .cc-holo-resize { display: none !important; }
+.cc-holo.fullscreen .cc-holo-wrap { inset: 34px 0 0 0 !important; }
+
+@keyframes ccHoloApproach {
+  0% {
+    opacity: 0;
+    filter: blur(10px) brightness(2.1);
+    transform: translateX(var(--bankX)) translateZ(-780px) rotateX(34deg) rotateY(var(--enterRotY)) scale(0.32);
+  }
+  56% {
+    opacity: 0.9;
+    filter: blur(2px) brightness(1.38);
+    transform: translateX(calc(var(--bankX) * 0.14)) translateZ(-140px) rotateX(7deg) rotateY(calc(var(--enterRotY) * 0.3)) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    filter: none;
+    transform: translateX(0) translateZ(0) rotateX(0) rotateY(0) scale(1);
+  }
+}
+.cc-holo.idle { animation: ccHoloIdle 4.4s ease-in-out infinite; }
+@keyframes ccHoloIdle {
+  0%, 100% {
+    box-shadow:
+      0 0 calc(38px * var(--cc-glow)) rgba(var(--cc-holo-rgb), 0.24),
+      inset 0 0 calc(48px * var(--cc-glow)) rgba(var(--cc-holo-rgb), 0.06),
+      0 24px 64px rgba(0, 0, 0, 0.72);
+  }
+  50% {
+    box-shadow:
+      0 0 calc(54px * var(--cc-glow)) rgba(var(--cc-holo-rgb), 0.40),
+      inset 0 0 calc(68px * var(--cc-glow)) rgba(var(--cc-holo-rgb), 0.12),
+      0 24px 64px rgba(0, 0, 0, 0.72);
+  }
+}
+.cc-holo.dismiss { animation: ccHoloDismiss 0.52s cubic-bezier(0.55, 0, 0.85, 0.36) both; }
+.cc-holo.dismiss .cc-holo-wrap { filter: saturate(0) brightness(1.6) contrast(1.35); }
+@keyframes ccHoloDismiss {
+  0% { opacity: 1; transform: none; filter: none; }
+  35% { opacity: 0.9; filter: blur(1px) brightness(1.5); }
+  100% {
+    opacity: 0;
+    filter: blur(14px);
+    transform: translateX(calc(var(--bankX) * -0.25)) translateZ(-860px) rotateX(-24deg) rotateY(calc(var(--enterRotY) * -1)) scale(0.25);
+  }
+}
+
+.cc-holo-frame { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; }
+.cc-holo-frame rect {
+  fill: none;
+  stroke: var(--cc-holo);
+  stroke-width: 1.5;
+  opacity: 0.9;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: ccHoloTrace 0.48s linear 0.14s forwards;
+}
+@keyframes ccHoloTrace { to { stroke-dashoffset: 0; } }
+.cc-holo-frame path {
+  fill: none;
+  stroke: var(--cc-holo-2);
+  stroke-width: 2.5;
+  opacity: 0;
+  filter: drop-shadow(0 0 5px var(--cc-holo));
+  animation: ccHoloCorner 0.14s steps(2) 0.52s forwards;
+}
+@keyframes ccHoloCorner { to { opacity: 1; } }
+
+.cc-holo-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 34px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 12px;
+  cursor: grab;
+  user-select: none;
+  border-bottom: 1px solid rgba(var(--cc-holo-rgb), 0.32);
+  background: linear-gradient(90deg, rgba(var(--cc-holo-rgb), 0.16), rgba(8, 6, 12, 0.72));
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--cc-holo-2);
+}
+.cc-holo-bar:active { cursor: grabbing; }
+.cc-holo-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-transform: uppercase; }
+.cc-holo-ctl { display: flex; align-items: center; gap: 3px; letter-spacing: 0; flex: none; }
+.cc-holo-ctl button {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid transparent;
+  color: var(--cc-holo-2);
+  font-size: 12px;
+  padding: 3px 7px;
+  border-radius: 5px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+.cc-holo-ctl button:hover {
+  background: rgba(var(--cc-holo-rgb), 0.22);
+  border-color: rgba(var(--cc-holo-rgb), 0.45);
+  color: #fff;
+}
+.cc-holo-ctl .cc-hx { color: #ff6b81; }
+
+.cc-holo-wrap {
+  position: absolute;
+  inset: 34px 8px 8px 8px;
+  opacity: 0;
+  overflow: auto;
+  background: rgba(5, 4, 10, 0.92);
+  border-radius: 4px;
+  animation: ccHoloBodyIn 0.3s steps(3) 0.32s forwards;
+}
+@keyframes ccHoloBodyIn { 0% { opacity: 0; } 45% { opacity: 0.4; } 72% { opacity: 0.88; } 100% { opacity: 1; } }
+
+.cc-holo-hex {
+  position: absolute;
+  inset: 34px 8px 8px 8px;
+  pointer-events: none;
+  z-index: 3;
+  opacity: 0.45;
+  background-image: radial-gradient(rgba(var(--cc-holo-rgb), 0.32) 1px, transparent 1px);
+  background-size: 18px 18px;
+  animation: ccHoloHexOut 0.45s ease 0.6s forwards;
+}
+@keyframes ccHoloHexOut { to { opacity: 0; } }
+
+.cc-holo-scan {
+  position: absolute;
+  inset: 34px 8px 8px 8px;
+  pointer-events: none;
+  z-index: 3;
+  opacity: 0;
+  background: linear-gradient(180deg, transparent 0%, rgba(var(--cc-holo-rgb), 0.16) 44%, rgba(var(--cc-holo-rgb), 0.72) 50%, rgba(var(--cc-holo-rgb), 0.16) 56%, transparent 100%);
+  background-size: 100% 300%;
+  animation: ccHoloScanSweep 0.44s linear 0.3s;
+}
+@keyframes ccHoloScanSweep { 0% { opacity: 1; background-position: 0 -100%; } 100% { opacity: 0; background-position: 0 200%; } }
+
+.cc-holo-chroma {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  mix-blend-mode: screen;
+  opacity: 0;
+  animation: ccHoloChromaFlick 0.38s steps(4) 0.32s;
+}
+.cc-holo-chroma.c1 { box-shadow: inset 0 0 0 2px rgba(255, 35, 64, 0.58); transform: translateX(2.5px); }
+.cc-holo-chroma.c2 { box-shadow: inset 0 0 0 2px rgba(0, 229, 255, 0.58); transform: translateX(-2.5px); }
+@keyframes ccHoloChromaFlick { 0% { opacity: 0.9; } 60% { opacity: 0.42; } 100% { opacity: 0; } }
+
+.cc-holo-boot {
+  position: absolute;
+  right: 14px;
+  bottom: 10px;
+  z-index: 5;
+  pointer-events: none;
+  font-size: 9px;
+  line-height: 1.3;
+  color: var(--cc-holo-2);
+  text-align: right;
+  opacity: 0.85;
+  transition: opacity 0.6s;
+}
+.cc-holo-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 18px;
+  height: 18px;
+  z-index: 6;
+  cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 50%, var(--cc-holo-dim) 50%);
+}
+
+/* --- Hologram Content Renderers: OSINT Dossier, Diagrams, Charts, Tables, Sandbox ---------- */
+.cc-dossier {
+  padding: 13px 16px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 100%;
+  font-family: system-ui, -apple-system, Segoe UI, sans-serif;
+  color: #edf1f8;
+}
+.cc-dossier-top {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(var(--cc-holo-rgb), 0.14), rgba(14, 12, 22, 0.72));
+  border: 1px solid rgba(var(--cc-holo-rgb), 0.34);
+}
+.cc-risk-ring {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.cc-risk-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.cc-risk-ring span { font-family: ui-monospace, Menlo, monospace; font-weight: 800; font-size: 13px; color: #fff; }
+.cc-dossier-head { flex: 1 1 auto; min-width: 0; }
+.cc-dossier-kicker { font-family: ui-monospace, Menlo, monospace; font-size: 9.5px; letter-spacing: 0.16em; color: var(--cc-holo-2); text-transform: uppercase; }
+.cc-dossier-target { font-size: 16px; font-weight: 800; color: #fff; word-break: break-all; margin: 2px 0 4px; }
+.cc-dossier-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+.cc-tag-pill {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1px solid rgba(var(--cc-holo-rgb), 0.42);
+  background: rgba(var(--cc-holo-rgb), 0.14);
+  color: #fff;
+}
+.cc-tag-pill.ok { border-color: rgba(46, 229, 157, 0.5); background: rgba(46, 229, 157, 0.14); color: #7ff4c4; }
+.cc-tag-pill.high, .cc-tag-pill.critical { border-color: rgba(255, 59, 92, 0.65); background: rgba(255, 59, 92, 0.18); color: #ff99ab; }
+.cc-tag-pill.medium { border-color: rgba(255, 184, 77, 0.6); background: rgba(255, 184, 77, 0.15); color: #ffd48a; }
+
+.cc-dossier-summary {
+  font-size: 12px;
+  line-height: 1.48;
+  color: #d6dceb;
+  margin: 0;
+}
+.cc-metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 7px;
+}
+.cc-metric {
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(var(--cc-holo-rgb), 0.2);
+}
+.cc-metric label {
+  display: block;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 8.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--cc-holo-2);
+  margin-bottom: 2px;
+}
+.cc-metric div {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 11px;
+  color: #fff;
+  word-break: break-word;
+}
+.cc-pivots { display: flex; flex-wrap: wrap; gap: 5px; }
+.cc-pivot {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(var(--cc-holo-rgb), 0.09);
+  border: 1px dashed rgba(var(--cc-holo-rgb), 0.35);
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 10px;
+  color: #dce3f2;
+}
+.cc-dossier-actions {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 0 12px;
+  background: linear-gradient(180deg, rgba(5, 4, 10, 0.72), rgba(5, 4, 10, 0.98) 32%);
+  border-top: 1px dashed rgba(var(--cc-holo-rgb), 0.28);
+}
+.cc-act-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(var(--cc-holo-rgb), 0.48);
+  background: rgba(var(--cc-holo-rgb), 0.16);
+  color: #fff;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s, transform 0.1s, box-shadow 0.14s;
+}
+.cc-act-btn:hover {
+  background: rgba(var(--cc-holo-rgb), 0.32);
+  box-shadow: 0 0 calc(16px * var(--cc-glow)) rgba(var(--cc-holo-rgb), 0.42);
+  transform: translateY(-1px);
+}
+.cc-act-btn.primary { background: var(--cc-holo); border-color: var(--cc-holo-2); }
+
+/* Interactive Hologram Diagram & Chart Shell (Assimilis Holo Output split-editor pattern) */
+.cc-stage-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 260px;
+}
+.cc-stage-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: rgba(12, 8, 16, 0.92);
+  border-bottom: 1px solid rgba(var(--cc-holo-rgb), 0.26);
+  font-size: 10.5px;
+}
+.cc-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.36);
+  border: 1px solid rgba(var(--cc-holo-rgb), 0.26);
+}
+.cc-seg button {
+  border: 1px solid transparent;
+  background: transparent;
+  color: #aeb6c7;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  text-transform: uppercase;
+}
+.cc-seg button.active {
+  color: #fff;
+  background: rgba(var(--cc-holo-rgb), 0.28);
+  border-color: var(--cc-holo);
+}
+.cc-stage-work {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+.cc-stage-work[data-view="code"] .cc-stage-view { display: none; }
+.cc-stage-work[data-view="stage"] .cc-stage-code { display: none; }
+.cc-stage-view {
+  flex: 1.3;
+  min-width: 0;
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(ellipse at 50% 50%, rgba(var(--cc-holo-rgb), 0.14), transparent 68%),
+    linear-gradient(rgba(var(--cc-holo-rgb), 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(var(--cc-holo-rgb), 0.05) 1px, transparent 1px);
+  background-size: auto, 28px 28px, 28px 28px;
+}
+.cc-stage-code {
+  flex: 0.9;
+  min-width: 220px;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid rgba(var(--cc-holo-rgb), 0.28);
+  background: rgba(5, 5, 10, 0.96);
+}
+.cc-stage-code textarea {
+  flex: 1 1 auto;
+  width: 100%;
+  border: 0;
+  resize: none;
+  outline: none;
+  padding: 12px;
+  background: transparent;
+  color: #e6f2ff;
+  font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace;
+}
+.cc-diag-svg-wrap {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  cursor: grab;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.cc-diag-svg-wrap:active { cursor: grabbing; }
+.cc-diag-svg-wrap svg {
+  max-width: 100%;
+  max-height: 100%;
+  transition: transform 0.08s ease-out;
+}
+.cc-holo-text { padding: 16px 18px; color: #edf1f8; font: 13.5px/1.6 system-ui, -apple-system, Segoe UI, sans-serif; }
+.cc-holo-text h1, .cc-holo-text h2, .cc-holo-text h3 { color: var(--cc-holo-2); margin: 0.6em 0 0.3em; }
+.cc-holo-text code { background: rgba(var(--cc-holo-rgb), 0.16); padding: 1px 5px; border-radius: 4px; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+.cc-holo-code { margin: 0; padding: 14px 16px; color: #e9f5ff; font: 12px/1.55 ui-monospace, Menlo, Consolas, monospace; white-space: pre; overflow: auto; }
+.cc-holo-iframe { width: 100%; height: 100%; border: 0; display: block; background: #04040a; }
+.cc-holo-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.cc-holo-table th, .cc-holo-table td { padding: 8px 10px; border-bottom: 1px solid rgba(var(--cc-holo-rgb), 0.2); text-align: left; }
+.cc-holo-table th { color: var(--cc-holo-2); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; background: rgba(var(--cc-holo-rgb), 0.08); }
+
+/* Inline projection pill buttons attached to DeepSeek Harness chat turns */
+.cc-turn-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(var(--chappa-accent-rgb, 255, 35, 64), 0.24);
+}
+.cc-turn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--chappa-accent-rgb, 255, 35, 64), 0.45);
+  background: rgba(var(--chappa-accent-rgb, 255, 35, 64), 0.12);
+  color: var(--chappa-accent-2, #ff6b7d);
+  font: 700 10.5px/1.2 ui-monospace, Menlo, monospace;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s, box-shadow 0.14s;
+}
+.cc-turn-pill:hover {
+  background: rgba(var(--chappa-accent-rgb, 255, 35, 64), 0.28);
+  color: #fff;
+  box-shadow: 0 0 14px rgba(var(--chappa-accent-rgb, 255, 35, 64), 0.35);
+}
+
+/* Graphite quiet mode overrides */
+html[data-chappa-theme="graphite"] .cc-holo-scan,
+html[data-chappa-theme="graphite"] .cc-holo-chroma,
+html[data-chappa-theme="graphite"] .cc-holo-hex,
+html[data-chappa-theme="graphite"] .cc-stage-overlay::after { display: none !important; }
+
+@media (max-width: 960px) {
+  .cc-node.n-tl, .cc-node.n-tr, .cc-node.n-bl, .cc-node.n-br { display: none; }
+  .cc-kpi-hud { min-width: 175px; padding: 9px 10px; }
+  .cc-ws-rail { width: 240px; }
+  .cc-holo, .cc-holo.pos-left, .cc-holo.pos-right { width: 94vw; height: 64vh; left: 50%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-holo, .cc-holo.idle, .cc-holo.dismiss,
+  .cc-holo-frame rect, .cc-holo-frame path,
+  .cc-holo-wrap, .cc-holo-scan, .cc-holo-chroma, .cc-holo-hex {
+    animation-duration: 0.01s !important;
+    animation-iteration-count: 1 !important;
+  }
+}

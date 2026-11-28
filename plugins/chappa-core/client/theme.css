@@ -1,11 +1,12 @@
 /* Chappa Core theme for DeepSeek Harness (@chappa/core).
  * Overrides DeepSeek Harness's own --dsw-alias-* tokens, so every built-in screen follows it.
- * Switch with html[data-chappa-theme] = crimson | cyan | matrix | graphite | off (set by chappa-core.js). */
+ * Switch with html[data-chappa-theme] = crimson | cyan | violet | matrix | graphite | off (set by chappa-core.js). */
 
-html[data-chappa-theme="crimson"] { --chappa-accent: #ff2340; --chappa-accent-2: #ff6b7d; --chappa-accent-rgb: 255, 35, 64; --chappa-bg: #050507; --chappa-glow: 1; }
-html[data-chappa-theme="cyan"] { --chappa-accent: #19d3ff; --chappa-accent-2: #8ae9ff; --chappa-accent-rgb: 25, 211, 255; --chappa-bg: #03070b; --chappa-glow: 1; }
-html[data-chappa-theme="matrix"] { --chappa-accent: #22ff7a; --chappa-accent-2: #9dffc4; --chappa-accent-rgb: 34, 255, 122; --chappa-bg: #020604; --chappa-glow: 1; }
-html[data-chappa-theme="graphite"] { --chappa-accent: #4c8dff; --chappa-accent-2: #9bbcff; --chappa-accent-rgb: 76, 141, 255; --chappa-bg: #15171b; --chappa-glow: 0; }
+html[data-chappa-theme="crimson"] { --chappa-accent: #ff2340; --chappa-accent-2: #ff6b7d; --chappa-accent-rgb: 255, 35, 64; --chappa-bg: #050205; --chappa-holo-bg: rgba(14, 4, 8, 0.93); --chappa-glow: 1; }
+html[data-chappa-theme="cyan"] { --chappa-accent: #00e5ff; --chappa-accent-2: #8ae9ff; --chappa-accent-rgb: 0, 229, 255; --chappa-bg: #03070d; --chappa-holo-bg: rgba(4, 14, 24, 0.93); --chappa-glow: 1; }
+html[data-chappa-theme="violet"] { --chappa-accent: #c77dff; --chappa-accent-2: #ff3fa4; --chappa-accent-rgb: 199, 125, 255; --chappa-bg: #080410; --chappa-holo-bg: rgba(13, 7, 22, 0.94); --chappa-glow: 1; }
+html[data-chappa-theme="matrix"] { --chappa-accent: #22ff7a; --chappa-accent-2: #9dffc4; --chappa-accent-rgb: 34, 255, 122; --chappa-bg: #020704; --chappa-holo-bg: rgba(4, 16, 10, 0.93); --chappa-glow: 1; }
+html[data-chappa-theme="graphite"] { --chappa-accent: #4c8dff; --chappa-accent-2: #9bbcff; --chappa-accent-rgb: 76, 141, 255; --chappa-bg: #15171b; --chappa-holo-bg: rgba(24, 27, 34, 0.96); --chappa-glow: 0; }
 
 html[data-chappa-theme]:not([data-chappa-theme="off"]) { color-scheme: dark; background: var(--chappa-bg); }
 

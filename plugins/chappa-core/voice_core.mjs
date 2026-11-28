@@ -26,6 +26,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import {
+  focusGodsEye,
+  getGodsEyeState,
+  lookupEmailOsint,
+  plotGodsEye,
+  pollHudEvents,
+  probeLocalService,
+  pushHudEvent,
+} from './hud_bus.mjs';
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT_DIR = path.join(HERE, 'client');
 
@@ -80,6 +90,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   voiceId: 'ultron',
   speed: 1,
   autoSpeak: true,
+  autoHolo: true,
+  holoSound: true,
   handsFree: false,
   autoSubmit: true,
   sttEngine: 'auto',
@@ -91,7 +103,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   godsEyeUrl: 'http://127.0.0.1:14173',
 });
 
-const THEMES = new Set(['crimson', 'cyan', 'matrix', 'graphite', 'off']);
+const THEMES = new Set(['crimson', 'cyan', 'violet', 'matrix', 'graphite', 'off']);
 const STT_ENGINES = new Set(['auto', 'browser', 'fish', 'openai', 'groq', 'local']);
 
 /** @returns {string} Directory holding `voice-config.json`. */
@@ -152,7 +164,7 @@ export function sanitizeSettings(input) {
   if (typeof s.voiceId === 'string' && /^[a-z0-9_-]{1,64}$/iu.test(s.voiceId)) out.voiceId = s.voiceId;
   const speed = Number(s.speed);
   if (Number.isFinite(speed)) out.speed = Math.min(2, Math.max(0.5, speed));
-  for (const k of ['autoSpeak', 'handsFree', 'autoSubmit', 'maskEnabled']) {
+  for (const k of ['autoSpeak', 'autoHolo', 'holoSound', 'handsFree', 'autoSubmit', 'maskEnabled']) {
     if (typeof s[k] === 'boolean') out[k] = s[k];
   }
   if (STT_ENGINES.has(String(s.sttEngine))) out.sttEngine = String(s.sttEngine);
@@ -505,7 +517,10 @@ async function readJson(req) {
 
 const ASSETS = {
   'chappa-core.js': 'application/javascript; charset=utf-8',
+  'chappa-holo.js': 'application/javascript; charset=utf-8',
+  'chappa-globe.js': 'application/javascript; charset=utf-8',
   'chappa-core.css': 'text/css; charset=utf-8',
+  'chappa-holo.css': 'text/css; charset=utf-8',
   'theme.css': 'text/css; charset=utf-8',
   'demo.html': 'text/html; charset=utf-8',
 };
@@ -730,6 +745,91 @@ export function createChappaCoreHandler(opts = {}) {
         cfg.voices.push({ id, name, fishId, cloned: true });
         saveConfig(cfg);
         sendJson(res, 200, { ok: true, id, fishId, voices: listVoices(cfg.voices) });
+        return true;
+      }
+      if (sub === '/api/hud/poll' && method === 'GET') {
+        const since = Number(url.searchParams.get('since') ?? -1);
+        sendJson(res, 200, pollHudEvents(since));
+        return true;
+      }
+      if (sub === '/api/hud/summon' && method === 'POST') {
+        write();
+        const body = await readJson(req);
+        const event = pushHudEvent({
+          type: 'summon_panel',
+          media: String(body.media || body.type || 'markdown'),
+          title: String(body.title || 'Chappa Hologram').slice(0, 120),
+          position: ['left', 'right', 'center'].includes(body.position) ? body.position : 'center',
+          body: typeof body.body === 'string' ? body.body : '',
+          src: typeof body.src === 'string' ? body.src : '',
+          data: body.data && typeof body.data === 'object' ? body.data : undefined,
+        });
+        sendJson(res, 200, { ok: true, event });
+        return true;
+      }
+      if (sub === '/api/hud/dismiss' && method === 'POST') {
+        write();
+        const event = pushHudEvent({ type: 'dismiss_panels' });
+        sendJson(res, 200, { ok: true, event });
+        return true;
+      }
+      if (sub === '/api/hud/view' && method === 'POST') {
+        write();
+        const body = await readJson(req);
+        const out = [];
+        if (body.view) out.push(pushHudEvent({ type: 'switch_view', view: String(body.view) }));
+        if (body.maskState) out.push(pushHudEvent({ type: 'mask_state', state: String(body.maskState).toUpperCase() }));
+        sendJson(res, 200, { ok: true, events: out });
+        return true;
+      }
+      if (sub === '/api/godseye/state' && method === 'GET') {
+        sendJson(res, 200, { ok: true, ...getGodsEyeState() });
+        return true;
+      }
+      if (sub === '/api/godseye/plot' && method === 'POST') {
+        write();
+        const body = await readJson(req);
+        const resPlot = plotGodsEye(body);
+        sendJson(res, 200, { ok: true, ...resPlot });
+        return true;
+      }
+      if (sub === '/api/godseye/focus' && method === 'POST') {
+        write();
+        const body = await readJson(req);
+        try {
+          const resFocus = focusGodsEye(body);
+          sendJson(res, 200, { ok: true, ...resFocus });
+        } catch (e) {
+          throw new VoiceError(e.message || 'Invalid focus coordinates', 400);
+        }
+        return true;
+      }
+      if (sub === '/api/osint/email' && method === 'POST') {
+        const body = await readJson(req);
+        try {
+          const dossier = await lookupEmailOsint(String(body.email || ''), { resolver: opts.dnsResolver });
+          if (body.plotOnGodsEye && dossier.pin) {
+            plotGodsEye({ pins: [dossier.pin], focus: { lat: dossier.pin.lat, lon: dossier.pin.lon, alt: 900000, label: dossier.pin.label } });
+          }
+          sendJson(res, 200, { ok: true, dossier });
+        } catch (e) {
+          throw new VoiceError(e.message || 'Invalid email address', 400);
+        }
+        return true;
+      }
+      if (sub === '/api/services/status' && method === 'GET') {
+        const cfg = loadConfig();
+        const vigilCandidates = Array.from(new Set([cfg.settings.vigilUrl, 'http://127.0.0.1:6987', 'http://127.0.0.1:16987']));
+        const godsCandidates = Array.from(new Set([cfg.settings.godsEyeUrl, 'http://127.0.0.1:4173', 'http://127.0.0.1:14173']));
+        const probeFirst = async (urls) => {
+          for (const u of urls) {
+            const p = await probeLocalService(u, 450, fetchImpl);
+            if (p.live) return p;
+          }
+          return { live: false, url: urls[0] || '', status: 0 };
+        };
+        const [vigil, godseye] = await Promise.all([probeFirst(vigilCandidates), probeFirst(godsCandidates)]);
+        sendJson(res, 200, { ok: true, services: { vigil, godseye }, godsEyePins: getGodsEyeState().pins.length });
         return true;
       }
       sendJson(res, 404, { ok: false, error: 'not found' });
