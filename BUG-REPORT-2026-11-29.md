@@ -1,37 +1,37 @@
-# Chappa V3 â€” Defect Handoff
+# Chappa V3 — Defect Handoff
 
 **Date:** 2026-11-29
-**App:** Chappa V3 (Electron) â€” install root `C:\Program Files\Chappa V3`
+**App:** Chappa V3 (Electron) — install root `C:\Program Files\Chappa V3`
 **DSH checkout:** `C:\Program Files\Chappa V3\resources\dsh`
 **Plugin under test:** `@chappa/core` v3 (files dated 2026-11-29 01:32, auto-updated mid-session)
 **User config:** `C:\Users\shaki\.chappa\voice-config.json`
+
 ## Where the code lives (repo)
 
 The installed app is built from this repository. Every path below exists here, and
-plugins/chappa-core/voice_core.mjs is byte-identical to the installed copy (51,075 bytes),
-so these bugs are present in source and should be fixed here, not in Program Files.
+`plugins/chappa-core/voice_core.mjs` is byte-identical to the installed copy (51,075 bytes),
+so these bugs are present in source and should be fixed here, not in `Program Files`.
 
 | Issue | Repo path |
 |---|---|
-| BUG-1, BUG-2, BUG-3, BUG-6 | `plugins/chappa-core/voice_core.mjs` |
+| BUG-1, BUG-2, BUG-3, BUG-6, BUG-8 | `plugins/chappa-core/voice_core.mjs`, `plugins/chappa-core/local_llm.mjs` |
 | BUG-3 (client), BUG-5 | `plugins/chappa-core/client/chappa-core.js` |
 | BUG-4 (B) | `plugins/chappa-core/client/chappa-core.css` |
 | BUG-4 (A) | `packages/…/dsh-client-ui-permission-presets` + `dsh-client-ui-conversation` |
-
 ## Constraints the fixer must know
 
 1. **`C:\Program Files` is ACL-locked.** The app process is **not elevated** (`elevated: False`).
    Verified twice, including with the DSH sandbox fully lifted: `Set-Content` into the plugin
    directory returns *Access is denied*. Any fix here needs an Administrator run.
 2. **App updates overwrite the plugin tree.** `voice_core.mjs` changed under us between
-   sessions (39 KB â†’ 51 KB; `FISH_MODELS` changed). Fixes applied only to the installed
+   sessions (39 KB → 51 KB; `FISH_MODELS` changed). Fixes applied only to the installed
    copy will be lost. Fix in the source repo, not in `Program Files`.
 3. **User-level config survives updates**: `~/.chappa/voice-config.json` (0600).
-4. **This machine has no free disk space** â€” do not clone the repo here.
+4. **This machine has no free disk space** — do not clone the repo here.
 
 ---
 
-## BUG-1 (P0) â€” Fish Audio TTS never runs; falls back to OS browser voice
+## BUG-1 (P0) — Fish Audio TTS never runs; falls back to OS browser voice
 
 **Symptom.** Replies are spoken in a generic OS voice, not Ultron. No error is shown in the UI.
 
@@ -42,12 +42,12 @@ so these bugs are present in source and should be fixed here, not in Program Fil
 ```
 
 **Location.** `resources/dsh/node_modules/@chappa/core/voice_core.mjs`
-- `resolveKey()` â€” env `FISH_AUDIO_API_KEY` / `FISH_API_KEY`, else `keys.fish` in config.
-- `/api/tts` handler (~line 985-1030) â€” tries Fish â†’ `edge-tts` â†’ browser.
+- `resolveKey()` — env `FISH_AUDIO_API_KEY` / `FISH_API_KEY`, else `keys.fish` in config.
+- `/api/tts` handler (~line 985-1030) — tries Fish → `edge-tts` → browser.
 
-**Cause.** Chain is Fish â†’ `edge-tts` â†’ browser. Fish needs an API key (absent), `edge-tts`
+**Cause.** Chain is Fish → `edge-tts` → browser. Fish needs an API key (absent), `edge-tts`
 is not installed (`detectEdgeTts()` returns `''`), so every request lands on the browser
-fallback. This is **environment/configuration**, not a code crash â€” but the product gives
+fallback. This is **environment/configuration**, not a code crash — but the product gives
 the user no way to tell that apart from a broken feature.
 
 **Fix direction.** See BUG-3 (make the failure visible). Optionally bundle a default
@@ -58,7 +58,7 @@ free engine or ship `edge-tts` as a dependency.
 
 ---
 
-## BUG-2 (P0) â€” The Ultron voice id is assigned to the JARVIS preset
+## BUG-2 (P0) — The Ultron voice id is assigned to the JARVIS preset
 
 **Symptom.** Selecting "Ultron" does not produce the voice the user calls Ultron.
 
@@ -77,22 +77,22 @@ id: 'jarvis',  fishId: '06cfdb3653a4496983d6ad77f98cc184'
 | `06cfdb3653a4496983d6ad77f98cc184` | "Ultron?" | 10,869 uses, 76 likes |
 
 Source comment (line 74-78) claims JARVIS/Roamie ids come from Assimilis
-`Elevedenbot/server/api/world_voice.py`. If `06cfdbâ€¦` is the Assimilis **Ultron** voice, the
+`Elevedenbot/server/api/world_voice.py`. If `06cfdb…` is the Assimilis **Ultron** voice, the
 preset *label* is wrong, and there is no JARVIS id at all.
 
 **User's position:** `06cfdb3653a4496983d6ad77f98cc184` **is** the Ultron voice.
 
-**Fix direction.** Decide the canonical mapping and make it explicit â€” e.g. `ultron` â†’
-`06cfdbâ€¦`; either find a real JARVIS id or drop/rename that preset. Also update the
+**Fix direction.** Decide the canonical mapping and make it explicit — e.g. `ultron` →
+`06cfdb…`; either find a real JARVIS id or drop/rename that preset. Also update the
 stale comment at line 74-78.
 
 **Workaround already applied** (config only, survives updates): added a custom voice
-`v-ultron` â†’ `06cfdb3653a4496983d6ad77f98cc184` and set `settings.voiceId = "v-ultron"`.
+`v-ultron` → `06cfdb3653a4496983d6ad77f98cc184` and set `settings.voiceId = "v-ultron"`.
 Backup: `voice-config.json.bak-20261129-143505`.
 
 ---
 
-## BUG-3 (P1) â€” TTS failures are silent (HTTP 200 + browser fallback)
+## BUG-3 (P1) — TTS failures are silent (HTTP 200 + browser fallback)
 
 **Location.** `/api/tts` handler returns `200` with a body instead of an error:
 ```json
@@ -102,7 +102,7 @@ Backup: `voice-config.json.bak-20261129-143505`.
 Client swallows it: `client/chappa-core.js` `speak()` (~line 939-951) checks
 `r.ok && ct.startsWith('audio/')`, else silently calls `speakBrowser()`.
 
-**Cause.** The `reason` field is generated but never surfaced â€” no toast, no console log,
+**Cause.** The `reason` field is generated but never surfaced — no toast, no console log,
 nothing in the Voice Studio. A wrong voice therefore looks like a styling choice rather
 than a failure.
 
@@ -111,18 +111,18 @@ log the last TTS error, and don't return 200 for a failed synthesis.
 
 ---
 
-## BUG-4 (P0) â€” Permission-mode dropdown does not open
+## BUG-4 (P0) — Permission-mode dropdown does not open
 
 **Symptom.** The composer shows the `Workspace Write` chip with a chevron; clicking does not
 show the menu (Read Only / Workspace Write / Full access).
 
 **Component.** `@deepseek-ai/dsh-client-ui-permission-presets`
 `src/client/PermissionSelect.tsx`:
-- line 97 â€” `if (selection === undefined || catalog === null) return null` (whole control absent)
-- lines 168-176 â€” `<Menu ... side="top" portal anchor={button} />`
-- line 182 â€” `disabled={locked || busy}` and `onClick={() => setOpen(!open)}`
+- line 97 — `if (selection === undefined || catalog === null) return null` (whole control absent)
+- lines 168-176 — `<Menu ... side="top" portal anchor={button} />`
+- line 182 — `disabled={locked || busy}` and `onClick={() => setOpen(!open)}`
 
-**Two independent causes â€” not yet disambiguated:**
+**Two independent causes — not yet disambiguated:**
 
 **(A) Trigger is disabled.** `locked` comes from
 `@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/InputBar.tsx`:
@@ -136,7 +136,7 @@ renderSlot('conversation.input.permission', { locked })
 So a non-live session, an `inert`/removed session, or a blocked composer
 (`blocked !== undefined`, e.g. a pending approval) disables the trigger. A *running* turn
 does **not** set `locked` (`machineBusy` is separate).
-A disabled button renders the chevron normally â€” exactly what the user sees.
+A disabled button renders the chevron normally — exactly what the user sees.
 
 **(B) Popup is painted underneath the Chappa HUD.** `@chappa/core`,
 `client/chappa-core.css` line 16:
@@ -144,14 +144,14 @@ A disabled button renders the chevron normally â€” exactly what the user se
 #chappa-core-root { position: fixed; inset: 0; pointer-events: none; z-index: 2147483000; }
 ```
 A full-viewport stacking layer at `z-index: 2147483000`, versus DSH popups at:
-- `dsh-client-ui-commands/src/client/PopupSelectView.module.css:11` â†’ `z-index: 100`
-- `dsh-client-ui-input-trigger/src/client/MenuView.module.css:8` â†’ `z-index: 100`
-- `dsh-client-ui-approval/src/client/ApprovalPanel.module.css:92` â†’ `z-index: 1100`
+- `dsh-client-ui-commands/src/client/PopupSelectView.module.css:11` → `z-index: 100`
+- `dsh-client-ui-input-trigger/src/client/MenuView.module.css:8` → `z-index: 100`
+- `dsh-client-ui-approval/src/client/ApprovalPanel.module.css:92` → `z-index: 1100`
 
 The overlay is `pointer-events: none`, so clicks still land, but any opaque HUD child
 (dock, stage canvases from `createMask()` / `createMatrixRain()`) paints over the menu.
 
-**Decisive test.** Click the chip. Chevron rotates â‡’ (B). Nothing moves â‡’ (A).
+**Decisive test.** Click the chip. Chevron rotates ⇒ (B). Nothing moves ⇒ (A).
 
 **Fix direction.**
 - For (B): either lower `#chappa-core-root` to `z-index: 60` (above app chrome, below popups),
@@ -159,14 +159,14 @@ The overlay is `pointer-events: none`, so clicks still land, but any opaque HUD 
 - For (A): make the disabled state visible (tooltip "session busy / not live"), and consider
   allowing permission changes during a run.
 
-**Workaround (always works).** Type the slash command directly â€” the argument-bearing form
+**Workaround (always works).** Type the slash command directly — the argument-bearing form
 bypasses the picker: `/permission danger-full-access`. Valid machine values:
 `read-only`, `workspace-write`, `danger-full-access`, `auto`.
 (Bare `/permission` opens the slash picker instead.)
 
 ---
 
-## BUG-5 (P2) â€” "Core" mask looks ugly / low quality
+## BUG-5 (P2) — "Core" mask looks ugly / low quality
 
 **Symptom.** The 3D hacker mask renders as a noisy red procedural face; user calls it ugly.
 
@@ -178,7 +178,7 @@ bypasses the picker: `/permission danger-full-access`. Valid machine values:
 **Related settings.** `voice-config.json`: `maskEnabled: false`, `maskIntensity: 0.85`,
 `theme: "crimson"`, `corePalette: "crimson"`.
 Note `DEFAULT_SETTINGS.corePalette` changed from `'assimilis'` to `'crimson'` in the last update
-(`voice_core.mjs:159`) â€” a likely regression in perceived quality.
+(`voice_core.mjs:159`) — a likely regression in perceived quality.
 
 **Fix direction.** Ship a higher-fidelity mask asset (the plugin supports custom `.obj` masks
 via `~/.chappa/modules`), default `corePalette` back to `assimilis`, and/or lower default
@@ -186,9 +186,9 @@ via `~/.chappa/modules`), default `corePalette` back to `assimilis`, and/or lowe
 
 ---
 
-## BUG-6 (P2) â€” `edge-tts` detection result cached for process lifetime
+## BUG-6 (P2) — `edge-tts` detection result cached for process lifetime
 
-**Location.** `voice_core.mjs` `detectEdgeTts()` â€” module-level `edgeProbe` memo:
+**Location.** `voice_core.mjs` `detectEdgeTts()` — module-level `edgeProbe` memo:
 ```js
 let edgeProbe = null;
 export function detectEdgeTts() {
@@ -204,33 +204,33 @@ path via `CHAPPA_EDGE_TTS` (env var already read) exposed in Voice Studio.
 
 ---
 
-## BUG-7 (P2) â€” Long-running MCP tool calls time out with no way to retrieve output
+## BUG-7 (P2) — Long-running MCP tool calls time out with no way to retrieve output
 
 **Symptom.** `hackingtool_install` and `hackingtool_run` for `maigret` return
-`REQUEST_TIMEOUT`, although the underlying work completes (the install did succeed â€”
+`REQUEST_TIMEOUT`, although the underlying work completes (the install did succeed —
 `maigret --help` worked on the next call). The scan result is unrecoverable.
 
 **Impact.** Any catalog tool that runs longer than the MCP request timeout is effectively
 unusable, and the agent cannot tell "timed out but running" from "failed".
 
-**Fix direction.** Make `hackingtool_run` asynchronous (start â†’ job id â†’ poll), or stream
+**Fix direction.** Make `hackingtool_run` asynchronous (start → job id → poll), or stream
 output to a file the agent can read.
 
 ---
 
-## Appendix A â€” Changes already made in this session
+## Appendix A — Changes already made in this session
 
 | Change | Where | Reversible |
 |---|---|---|
-| Added custom voice `v-ultron` â†’ `06cfdb3653a4496983d6ad77f98cc184`; set `settings.voiceId` | `~/.chappa/voice-config.json` | Yes â€” backup `voice-config.json.bak-20261129-143505` |
-| Patched HUD z-index `2147483000 â†’ 60` (BUG-4B) | `default-workspace/chappa-fix/chappa-core.patched.css` â€” **staged, not applied** | n/a |
+| Added custom voice `v-ultron` → `06cfdb3653a4496983d6ad77f98cc184`; set `settings.voiceId` | `~/.chappa/voice-config.json` | Yes — backup `voice-config.json.bak-20261129-143505` |
+| Patched HUD z-index `2147483000 → 60` (BUG-4B) | `default-workspace/chappa-fix/chappa-core.patched.css` — **staged, not applied** | n/a |
 | Elevated apply script | `default-workspace/chappa-fix/apply-fix.ps1` | n/a |
 
-## Appendix B â€” Things that are NOT bugs
+## Appendix B — Things that are NOT bugs
 
-- `holehe` reporting 118/121 sites as `[x]` â€” that is **rate limit**, not "account found".
+- `holehe` reporting 118/121 sites as `[x]` — that is **rate limit**, not "account found".
   Only `[+]` means registered (office365, spotify, twitter for the tested address).
-- Missing Fish key â€” expected; it is a paid/credit API. `s2.1-pro-free` was promotional
+- Missing Fish key — expected; it is a paid/credit API. `s2.1-pro-free` was promotional
   through 2026-08-31 and has since expired, so the key needs credit for `s2.1-pro`.
 - Shell network egress was blocked under `workspace-write` (PyPI, npm, Google all failed)
   and works under `danger-full-access`. That is sandbox policy, not a product defect.
@@ -241,7 +241,7 @@ output to a file the agent can read.
 
 Only valid if the chevron rotates on click. Apply only after confirming the cause.
 
-```diff
+``````diff
 --- a/plugins/chappa-core/client/chappa-core.css
 +++ b/plugins/chappa-core/client/chappa-core.css
 @@
@@ -256,8 +256,8 @@ Only valid if the chevron rotates on click. Apply only after confirming the caus
    font: 500 12px/1.4 "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;
    color: var(--cc-text);
  }
-```
+``````
 
-Tradeoff: at `z-index: 60` the HUD renders below the app toolbars (70/71). Corner elements
-are unaffected; only overlap order with chrome changes. The alternative — raising DSH popups
-above the HUD — touches the conversation/commands packages instead.
+Tradeoff: at `z-index: 60` the HUD renders below the app toolbars (70/71). Corner elements are
+unaffected; only overlap order with chrome changes. The alternative - raising DSH popups above
+the HUD - touches the conversation/commands packages instead.
