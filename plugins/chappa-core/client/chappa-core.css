@@ -13,7 +13,9 @@
   position: fixed;
   inset: 0;
   pointer-events: none;
-  z-index: 2147483000;
+  /* Was 2147483000: a full-viewport stacking layer that painted over every DeepSeek Harness
+   * popup (z-index 100-1250). Kept above app chrome, below popups so menus stay reachable. */
+  z-index: 60;
   font: 500 12px/1.4 "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;
   color: var(--cc-text);
 }
