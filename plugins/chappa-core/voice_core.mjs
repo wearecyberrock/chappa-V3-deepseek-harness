@@ -33,6 +33,14 @@ import { fileURLToPath } from 'node:url';
 
 import { getAntigravityStatus, saveAntigravityConfig } from './antigravity_adapter.mjs';
 import {
+  deleteLocalModel,
+  ensureOllamaRunning,
+  getActivePullState,
+  installOllamaOneClick,
+  scanSystemAndModels,
+  startModelPull,
+} from './local_llm.mjs';
+import {
   CHAPPA_V3_VERSION,
   checkGithubReleaseUpdate,
   focusGodsEye,
@@ -148,7 +156,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   autoSubmit: true,
   sttEngine: 'auto',
   theme: 'off',
-  corePalette: 'assimilis',
+  corePalette: 'crimson',
   maskEnabled: false,
   maskIntensity: 0.85,
   language: 'en',
@@ -157,6 +165,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
 });
 
 const THEMES = new Set(['off', 'crimson', 'cyan', 'violet', 'matrix', 'graphite']);
+const CORE_PALETTES = new Set(['crimson', 'assimilis', 'cyan', 'matrix', 'graphite']);
 const STT_ENGINES = new Set(['auto', 'browser', 'fish', 'openai', 'groq', 'local']);
 
 /** @returns {string} Directory holding `voice-config.json`. */
@@ -222,6 +231,7 @@ export function sanitizeSettings(input) {
   }
   if (STT_ENGINES.has(String(s.sttEngine))) out.sttEngine = String(s.sttEngine);
   if (THEMES.has(String(s.theme))) out.theme = String(s.theme);
+  if (CORE_PALETTES.has(String(s.corePalette))) out.corePalette = String(s.corePalette);
   const inten = Number(s.maskIntensity);
   if (Number.isFinite(inten)) out.maskIntensity = Math.min(1, Math.max(0.2, inten));
   if (typeof s.language === 'string' && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$/u.test(s.language)) out.language = s.language;
@@ -858,6 +868,41 @@ export function createChappaCoreHandler(opts = {}) {
         write();
         const body = await readJson(req);
         sendJson(res, 200, saveAntigravityConfig(body));
+        return true;
+      }
+      if (method === 'GET' && sub === '/api/local-models/scan') {
+        const result = await scanSystemAndModels({ fetchImpl, gpuProbe: opts.gpuProbe });
+        sendJson(res, 200, result);
+        return true;
+      }
+      if (method === 'GET' && sub === '/api/local-models/pull') {
+        sendJson(res, 200, { ok: true, pull: getActivePullState() });
+        return true;
+      }
+      if (method === 'POST' && sub === '/api/local-models/pull') {
+        write();
+        const body = await readJson(req);
+        const out = await startModelPull(String(body.model || ''), { fetchImpl });
+        sendJson(res, out.ok ? 200 : (out.status || 400), out);
+        return true;
+      }
+      if (method === 'POST' && sub === '/api/local-models/ollama/install') {
+        write();
+        const out = await installOllamaOneClick(fetchImpl);
+        sendJson(res, out.ok ? 200 : 400, out);
+        return true;
+      }
+      if (method === 'POST' && sub === '/api/local-models/ollama/start') {
+        write();
+        const out = await ensureOllamaRunning(fetchImpl);
+        sendJson(res, out.ok ? 200 : 424, out);
+        return true;
+      }
+      if (method === 'DELETE' && sub === '/api/local-models') {
+        write();
+        const model = String(url.searchParams.get('model') || '');
+        const out = await deleteLocalModel(model, { fetchImpl });
+        sendJson(res, out.ok ? 200 : (out.status || 400), out);
         return true;
       }
       if (method === 'GET' && sub === '/api/voices') {

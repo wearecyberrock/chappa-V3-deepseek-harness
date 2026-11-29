@@ -32,6 +32,12 @@ import {
 } from './antigravity_adapter.mjs';
 import { getGodsEyeState, lookupEmailOsint, pollHudEvents } from './hud_bus.mjs';
 import {
+  LOCAL_LLM_PROVIDER_ID,
+  LOCAL_MODEL_CATALOG,
+  createLocalLlmAdapter,
+  recommendModelsForHardware,
+} from './local_llm.mjs';
+import {
   apply,
   buildHackingToolMcpEntry,
   buildHudMcpEntry,
@@ -68,6 +74,7 @@ test('bundle manifest, cordis.patch.yml, icon.svg, assets, and SKILL.md parity',
   assert.ok(pkg.files.includes('hud_bus.mjs'));
   assert.ok(pkg.files.includes('hud_mcp.mjs'));
   assert.ok(pkg.files.includes('antigravity_adapter.mjs'));
+  assert.ok(pkg.files.includes('local_llm.mjs'));
   assert.equal(assetsPresent(), true);
 
   const patch = readFileSync(path.join(PLUGIN_DIR, 'cordis.patch.yml'), 'utf8');
@@ -166,8 +173,9 @@ test('Cordis apply() registers index-inject, webServer prefix route, Antigravity
   assert.equal(routes[0].auth, 'required');
   assert.equal(skillProviders.length, 1);
   assert.ok(mcpServers.some((m) => m.id === 'chappa-core'));
-  assert.equal(llmAdapters.length, 1);
+  assert.equal(llmAdapters.length, 2);
   assert.deepEqual(llmAdapters[0].providers, [ANTIGRAVITY_PROVIDER_ID]);
+  assert.deepEqual(llmAdapters[1].providers, [LOCAL_LLM_PROVIDER_ID]);
   assert.equal(promptSections.length, 1);
   assert.ok(promptSections[0].text.includes('chappa_summon_hologram'));
 
@@ -185,7 +193,7 @@ test('Cordis apply() registers index-inject, webServer prefix route, Antigravity
   assert.equal(directRows[0].value.settings.theme, 'violet');
 
   for (const d of disposers) d()();
-  assert.equal(disposedCount, 5 + mcpServers.length);
+  assert.equal(disposedCount, 6 + mcpServers.length);
 });
 
 test('voice presets, speakableText stripping, sanitizeSettings, and STT selection', () => {
@@ -989,6 +997,100 @@ test('interactive streaming PTY terminal, reverse proxies, defensive posture che
     rmSync(tmpHome, { recursive: true, force: true });
     if (savedHome === undefined) delete process.env.CHAPPA_HOME;
     else process.env.CHAPPA_HOME = savedHome;
+  }
+});
+
+test('v3.0.4 Local AI: hardware-matched abliterated model recommender, /api/local-models/scan & pull, and chappa-local LlmAdapter', async () => {
+  assert.ok(LOCAL_MODEL_CATALOG.length >= 12);
+  assert.ok(LOCAL_MODEL_CATALOG.some((m) => m.id === 'huihui_ai/qwen3-abliterated:8b' && m.abliterated));
+
+  // 1. Hardware tier recommendations across 4GB, 8GB, 12GB, 24GB VRAM and CPU-only machines.
+  assert.equal(recommendModelsForHardware({ totalRamGb: 8, totalVramGb: 0, freeDiskGb: 80 }).recommendedId, 'huihui_ai/qwen3-abliterated:1.7b');
+  assert.equal(recommendModelsForHardware({ totalRamGb: 16, totalVramGb: 4, freeDiskGb: 80 }).recommendedId, 'huihui_ai/qwen3-abliterated:4b');
+  assert.equal(recommendModelsForHardware({ totalRamGb: 16, totalVramGb: 8, freeDiskGb: 80 }).recommendedId, 'huihui_ai/qwen3-abliterated:8b');
+  assert.equal(recommendModelsForHardware({ totalRamGb: 32, totalVramGb: 12, freeDiskGb: 120 }).recommendedId, 'huihui_ai/qwen3-abliterated:14b');
+  assert.equal(recommendModelsForHardware({ totalRamGb: 64, totalVramGb: 24, freeDiskGb: 250 }).recommendedId, 'huihui_ai/qwen3-abliterated:32b');
+
+  // 2. Native DeepSeek Harness LlmAdapter (`chappa-local`) lists models & streams thinking + text + tool-calls.
+  const mockChatNdjson = [
+    JSON.stringify({ message: { role: 'assistant', thinking: 'Scanning perimeter...' }, done: false }),
+    JSON.stringify({ message: { role: 'assistant', content: 'Launching Nmap audit.' }, done: false }),
+    JSON.stringify({ message: { role: 'assistant', content: '', tool_calls: [{ function: { name: 'hackingtool_search', arguments: { query: 'nmap' } } }] }, done: false }),
+    JSON.stringify({ message: { role: 'assistant', content: '' }, done: true, prompt_eval_count: 42, eval_count: 18 }),
+  ].join('\n') + '\n';
+
+  const mockPullNdjson = [
+    JSON.stringify({ status: 'pulling manifest' }),
+    JSON.stringify({ status: 'downloading layer', completed: 500_000_000, total: 1_000_000_000 }),
+    JSON.stringify({ status: 'success', completed: 1_000_000_000, total: 1_000_000_000 }),
+  ].join('\n') + '\n';
+
+  const mockOllamaFetch = async (url) => {
+    const u = String(url);
+    if (u.endsWith('/api/tags')) {
+      return new Response(JSON.stringify({
+        models: [{ name: 'huihui_ai/qwen3-abliterated:8b', size: 5_200_000_000 }],
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (u.endsWith('/api/pull')) {
+      return new Response(mockPullNdjson, { status: 200, headers: { 'content-type': 'application/x-ndjson' } });
+    }
+    if (u.endsWith('/api/chat')) {
+      return new Response(mockChatNdjson, { status: 200, headers: { 'content-type': 'application/x-ndjson' } });
+    }
+    if (u.endsWith('/api/delete')) {
+      return new Response('{}', { status: 200 });
+    }
+    return new Response('not found', { status: 404 });
+  };
+
+  const adapter = createLocalLlmAdapter({ fetchImpl: mockOllamaFetch });
+  const listed = await adapter.listModels();
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0].id, 'huihui_ai/qwen3-abliterated:8b');
+  assert.equal(listed[0].provider, LOCAL_LLM_PROVIDER_ID);
+
+  const events = [];
+  for await (const ev of adapter.stream({
+    model: 'huihui_ai/qwen3-abliterated:8b',
+    systemPrompt: 'Be concise.',
+    messages: [{ role: 'user', content: 'Check nmap' }],
+    tools: [{ name: 'hackingtool_search', description: 'Search tools', inputSchema: { type: 'object', properties: {} } }],
+  })) {
+    events.push(ev);
+  }
+  assert.ok(events.some((e) => e.type === 'reasoning-delta' && e.text.includes('Scanning')));
+  assert.ok(events.some((e) => e.type === 'text-delta' && e.text.includes('Launching Nmap')));
+  assert.ok(events.some((e) => e.type === 'tool-call' && e.name === 'hackingtool_search'));
+  assert.ok(events.some((e) => e.type === 'usage' && e.usage.totalTokens === 60));
+
+  // 3. Live HTTP routes: GET /api/local-models/scan + POST /api/local-models/pull + GET /api/local-models/pull.
+  const srv = await startStandaloneServer({ port: 0, fetchImpl: mockOllamaFetch });
+  const base = `http://127.0.0.1:${srv.port}/chappa-core`;
+  try {
+    const scan = await (await fetch(`${base}/api/local-models/scan`)).json();
+    assert.equal(scan.ok, true);
+    assert.equal(scan.ollama.running, true);
+    assert.equal(scan.ollama.installed.length, 1);
+    assert.ok(scan.hardware.totalRamGb > 0);
+    assert.ok(scan.recommendation.recommendedId);
+    assert.ok(scan.models.some((m) => m.id === 'huihui_ai/qwen3-abliterated:8b' && m.installed === true));
+
+    const pullRes = await (await fetch(`${base}/api/local-models/pull`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'huihui_ai/deepseek-r1-abliterated:8b' }),
+    })).json();
+    assert.equal(pullRes.ok, true);
+    assert.equal(pullRes.pull.model, 'huihui_ai/deepseek-r1-abliterated:8b');
+
+    await new Promise((r) => setTimeout(r, 80));
+    const prog = await (await fetch(`${base}/api/local-models/pull`)).json();
+    assert.equal(prog.ok, true);
+    assert.equal(prog.pull.percent, 100);
+    assert.equal(prog.pull.running, false);
+  } finally {
+    await srv.close();
   }
 });
 

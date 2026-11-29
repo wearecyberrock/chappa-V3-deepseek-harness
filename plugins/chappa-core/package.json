@@ -10,6 +10,7 @@
   "exports": {
     ".": "./index.js",
     "./antigravity-adapter": "./antigravity_adapter.mjs",
+    "./local-llm": "./local_llm.mjs",
     "./voice-core": "./voice_core.mjs",
     "./hud-bus": "./hud_bus.mjs",
     "./hud-mcp": "./hud_mcp.mjs",
@@ -23,6 +24,7 @@
   "files": [
     "index.js",
     "antigravity_adapter.mjs",
+    "local_llm.mjs",
     "voice_core.mjs",
     "hud_bus.mjs",
     "hud_mcp.mjs",

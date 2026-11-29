@@ -22,6 +22,10 @@ import {
   createAntigravityAdapter,
 } from './antigravity_adapter.mjs';
 import {
+  LOCAL_LLM_PROVIDER_ID,
+  createLocalLlmAdapter,
+} from './local_llm.mjs';
+import {
   BASE_PATH,
   createChappaCoreHandler,
   loadConfig,
@@ -343,6 +347,14 @@ export function apply(ctx, rawConfig = {}) {
       }
     } catch {
       // Skip silently if another plugin already registered the 'antigravity' route.
+    }
+    try {
+      const disposeLocal = scope.llm.registerAdapter([LOCAL_LLM_PROVIDER_ID], createLocalLlmAdapter());
+      if (typeof disposeLocal === 'function' && typeof scope.effect === 'function') {
+        scope.effect(() => disposeLocal, 'chappa-core: Local AI (Ollama / Abliterated) LLM adapter');
+      }
+    } catch {
+      // Skip silently if another plugin already registered 'chappa-local'.
     }
   };
 

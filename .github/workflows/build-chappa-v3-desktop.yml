@@ -290,9 +290,16 @@ jobs:
             $stResp = Invoke-WebRequest -Uri "http://127.0.0.1:17395/chappa-core/api/status" -WebSession $smokeSess -UseBasicParsing -TimeoutSec 15
             if ($stResp.StatusCode -ne 200) { throw "Status HTTP $($stResp.StatusCode)" }
             $stJson = $stResp.Content | ConvertFrom-Json
-            if ($stJson.version -ne "3.0.3") { throw "Expected version 3.0.3, got $($stJson.version)" }
+            if ($stJson.version -ne "3.0.4") { throw "Expected version 3.0.4, got $($stJson.version)" }
             if ($stJson.tts.edgeNeural -ne $true) { throw "Built-in keyless Neural Edge TTS not active in staged bundle: $($stResp.Content)" }
             if ($stJson.tts.fish.models[0] -ne "drama-3") { throw "Expected drama-3 first in Fish model chain: $($stResp.Content)" }
+
+            $scanResp = Invoke-WebRequest -Uri "http://127.0.0.1:17395/chappa-core/api/local-models/scan" -WebSession $smokeSess -UseBasicParsing -TimeoutSec 15
+            if ($scanResp.StatusCode -ne 200) { throw "Local AI hardware scan HTTP $($scanResp.StatusCode)" }
+            $scanJson = $scanResp.Content | ConvertFrom-Json
+            if (-not $scanJson.ok -or -not $scanJson.recommendation.recommendedId -or $scanJson.models.Count -lt 10) {
+              throw "Unexpected Local AI hardware scan payload: $($scanResp.Content)"
+            }
 
             $agyResp = Invoke-WebRequest -Uri "http://127.0.0.1:17395/chappa-core/api/antigravity/status" -WebSession $smokeSess -UseBasicParsing -TimeoutSec 15
             if ($agyResp.StatusCode -ne 200) { throw "Antigravity status HTTP $($agyResp.StatusCode)" }
@@ -302,11 +309,11 @@ jobs:
             }
 
             $pcResp = Invoke-WebRequest -Uri "http://127.0.0.1:17395/chappa-core/assets/chappa-particle-core.js" -WebSession $smokeSess -UseBasicParsing -TimeoutSec 15
-            if ($pcResp.StatusCode -ne 200 -or $pcResp.Content -notmatch "ChappaParticleCore") {
-              throw "chappa-particle-core.js asset failed"
+            if ($pcResp.StatusCode -ne 200 -or $pcResp.Content -notmatch "createBinaryGlyphTexture") {
+              throw "chappa-particle-core.js binary 0/1 Guy Fawkes asset failed"
             }
 
-            Write-Host "LIVE WINDOWS BOOT SMOKE 100% PASSED: Auto-Authenticated Real DeepSeek Harness + All 5 @chappa/* Plugins + Particle Core + Antigravity ($($agyJson.models.Count) models) + Built-in Neural Edge TTS + Fish Drama-3"
+            Write-Host "LIVE WINDOWS BOOT SMOKE 100% PASSED: Auto-Authenticated Real DeepSeek Harness + Crimson Binary 0/1 Guy Fawkes Core + Local AI Scanner ($($scanJson.recommendation.recommendedId)) + Antigravity ($($agyJson.models.Count) models) + Neural Voice"
           } finally {
             if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
             Remove-Item -Recurse -Force $smokeRoot -ErrorAction SilentlyContinue
@@ -344,22 +351,23 @@ jobs:
       - name: Publish GitHub Release with Direct Setup.exe Download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.0.3-alpha
-          name: "Chappa V3.0.3 Alpha — Built-In Keyless Neural Ultron/JARVIS Voice + Fish Audio Drama-3 + Assimilis Key Auto-Discovery"
+          tag_name: v3.0.4-alpha
+          name: "Chappa V3.0.4 Alpha — Crimson Binary (0/1) Guy Fawkes Core + Hardware Auto-Scanner & 1-Click Local Abliterated Models"
           body: |
-            ## Chappa V3.0.3 Alpha — Windows Desktop Setup.exe
+            ## Chappa V3.0.4 Alpha — Windows Desktop Setup.exe
 
-            **Instant auto-authenticated launch straight into 100% Raw Base DeepSeek Harness + DeepSeek Login + Antigravity Shared Models + Assimilis WebGL2 22k-Particle Core + Upgraded Ultron/JARVIS Neural Voice Engine + God's Eye + Vigil SOC + 315 HackingTools.**
+            **Razor Crimson Red Chappa V3 GUI + WebGL2 Binary (`0`/`1`) Particle Hooded Guy Fawkes Hacker Mask + 1-Click PC Hardware Auto-Scanner & Local Abliterated Model Downloader — running alongside 100% Raw Base DeepSeek Harness, DeepSeek Login, Antigravity Shared Models, Keyless Neural Ultron/JARVIS Voice, God's Eye, Vigil SOC & 315 HackingTools.**
 
-            ### Upgraded in v3.0.3-alpha — Ultron / JARVIS / Roamie Voice Engine
-            - **Built-in keyless Neural Edge TTS (`node-edge-tts`, MIT)**: Ultron (`en-US-GuyNeural`, `-8%` rate, `-18Hz` pitch), JARVIS (`en-GB-RyanNeural`, `-6%`, `-3Hz`), and Roamie (`en-US-AndrewMultilingualNeural`) now stream real 24 kHz neural MP3 audio out of the box with **zero API key and zero `pip install edge-tts`**!
-            - **Fish Audio `drama-3` backend first**: Updated the Fish Audio model chain to `drama-3` → `s2.1-pro` → `s2.1-pro-free` → `s1` (matching Assimilis V2) so Fish Audio's Ultron model (`a0739d5765be4143a15dc37f91f19163`) uses Drama 3 immediately when a Fish key is configured, and gracefully tries fallback tiers on HTTP `402` instead of aborting early.
-            - **Automatic Assimilis / Hermes Fish key discovery**: If you already saved a Fish Audio API key in Assimilis V2 or Hermes (`~/.hermes/.env`, `~/.hermes/webui/assimilis-voice/.fish-key`, `%LOCALAPPDATA%\Assimilis\assimilis-voice\.fish-key`), Chappa V3 picks it up automatically (`source: assimilis`).
-            - **One-click Fish Audio MP3 handshake `Test` button + live engine banner**: Voice Studio (`Alt+V`) now includes a **Test** button (`POST /api/voice-studio/test-fish`) that verifies Fish returns real MP3 bytes and reports the exact model + latency, and clicking ▶ Preview shows which engine spoke (`Fish Audio (drama-3)` / `Built-in Neural Edge (keyless)` / `Tuned browser voice`).
-            - **Retuned offline browser fallback**: Ranks Natural/Neural/Online English male voices ahead of legacy Windows SAPI `Microsoft David` and uses deeper, cleaner Ultron (`pitch: 0.62`, `rate: 0.86`) & JARVIS (`pitch: 0.90`, `rate: 0.94`) tuning if you're ever completely offline.
+            ### Major Upgrades in v3.0.4-alpha
+            - **Crimson Red GUI by default**: Top bar, Core Stage, KPI HUD, orbital cards, Local AI / Ops drawer, Voice Studio, and Hologram Popups are now razor Crimson Red (`#ff1e38`) out of the box (with 5 instant palette dots if you ever want to switch).
+            - **High-Quality 3D Hooded Guy Fawkes Hacker Mask made of ACTUAL `0` & `1` WebGL2 GPU Particles**: Rebuilt `chappa-particle-core.js` with a two-pass GPU engine and a crisp `512×256` monospace `0`/`1` glyph atlas — sculpting the iconic Guy Fawkes eyebrows, dark almond eye slits, proud nose & cheekbones, curly upturned handlebar mustache, knowing smirk, pointed goatee, and draped hood out of individually legible glowing crimson `0`s and `1`s, orbited by Assimilis Core tilted binary rings!
+            - **1-Click PC Hardware Auto-Scanner & Local Abliterated Model Manager (`⬇ Local AI` button)**:
+              - Automatically scans your PC's **GPU & VRAM** (NVIDIA `nvidia-smi`, Windows AMD/Intel CIM + 64-bit VRAM registry, Apple Silicon), **System RAM**, **CPU threads**, **free disk space**, and **Ollama** status.
+              - Recommends the **#1 best-fitting abliterated model** for your exact machine (`huihui_ai/qwen3-abliterated:1.7b/4b/8b/14b/30b/32b`, `huihui_ai/deepseek-r1-abliterated:*`, `huihui_ai/dolphin3-abliterated:8b`, `huihui_ai/gemma3-abliterated:12b`, or any custom Ollama / Hugging Face `hf.co/...` GGUF).
+              - **1-Click Install Ollama** + **1-Click Download** with live crimson progress bar, auto-registered directly inside DeepSeek Harness's native Model Picker under **`Local AI (Ollama / Abliterated)`** with streaming thinking & MCP tool calling!
 
             ### Auto-Updating Installer
-            - Run **`Chappa-V3-Setup-3.0.3.exe`** right over `v3.0.2-alpha` / `v3.0.1-alpha` — all `~/.dsh` DeepSeek sessions & accounts and `~/.chappa` settings are preserved.
+            - Run **`Chappa-V3-Setup-3.0.4.exe`** right over `v3.0.3-alpha` / `v3.0.2-alpha` — all `~/.dsh` DeepSeek sessions & accounts and `~/.chappa` settings are preserved.
           files: |
             chappa-desktop/dist/*.exe
             chappa-desktop/dist/SHA256SUMS.txt

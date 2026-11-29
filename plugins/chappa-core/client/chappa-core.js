@@ -746,7 +746,7 @@
   const DEFAULTS = {
     voiceId: 'ultron', speed: 1, autoSpeak: true, autoHolo: true, holoSound: true,
     handsFree: false, autoSubmit: true, sttEngine: 'auto',
-    theme: 'off', corePalette: 'assimilis', maskEnabled: false, maskIntensity: 0.85, language: 'en',
+    theme: 'off', corePalette: 'crimson', paletteV4: true, maskEnabled: false, maskIntensity: 0.85, language: 'en',
     vigilUrl: 'http://127.0.0.1:16987', godsEyeUrl: 'http://127.0.0.1:14173',
   };
 
@@ -765,6 +765,7 @@
     status: null,
     voices: [],
     antigravity: { ready: false, mode: 'unconfigured', agyDetected: false, models: [] },
+    localScan: null,
     services: {
       vigil: { live: false, booting: false, installed: false, url: DEFAULTS.vigilUrl },
       godseye: { live: false, booting: false, installed: false, url: DEFAULTS.godsEyeUrl },
@@ -774,13 +775,20 @@
     godsEye: { pins: DEFAULT_PINS.slice(), arcs: DEFAULT_ARCS.slice(), focus: { lat: 34, lon: -42, alt: 1200000, label: 'GLOBAL WATCH' } },
     activeView: 'chat',
     globeMode: 'cesium',
-    opsTab: 'antigravity',
+    opsTab: 'localai',
     canWrite: true,
     hudSeq: -1,
   };
 
   function readLocal() {
-    try { return JSON.parse(localStorage.getItem(LS_KEY) || '{}'); } catch { return {}; }
+    try {
+      const parsed = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
+      // Upgrade older v3.0.1–v3.0.3 cached purple default to Chappa V3.0.4 Crimson Red unless chosen on v3.0.4+.
+      if (parsed && !parsed.paletteV4 && parsed.corePalette === 'assimilis') {
+        parsed.corePalette = 'crimson';
+      }
+      return parsed;
+    } catch { return {}; }
   }
   async function api(path, init) {
     return fetch(`${BASE}${path}`, Object.assign({ credentials: 'same-origin' }, init || {}));
@@ -788,7 +796,7 @@
 
   let saveTimer = 0;
   function saveSettings(patch) {
-    Object.assign(S.settings, patch);
+    Object.assign(S.settings, patch, { paletteV4: true });
     try { localStorage.setItem(LS_KEY, JSON.stringify(S.settings)); } catch { /* ignore storage error */ }
     applyTheme();
     clearTimeout(saveTimer);
@@ -801,8 +809,9 @@
 
   function applyTheme() {
     const theme = S.settings.theme || 'off';
-    const corePal = S.settings.corePalette || (theme !== 'off' ? (theme === 'violet' ? 'assimilis' : theme) : 'assimilis');
+    const corePal = S.settings.corePalette || 'crimson';
     document.documentElement.setAttribute('data-chappa-theme', theme);
+    if (ui.root) ui.root.setAttribute('data-core-pal', corePal);
     if (ui.stage) ui.stage.setAttribute('data-core-pal', corePal);
     for (const m of masks) {
       if (typeof m.refreshTheme === 'function') m.refreshTheme();
@@ -1982,7 +1991,7 @@
     if (next === 'core') {
       if (!stageMask && ui.stageMaskCanvas) {
         if (window.ChappaParticleCore && typeof window.ChappaParticleCore.mount === 'function') {
-          const pal = S.settings.corePalette || 'assimilis';
+          const pal = S.settings.corePalette || 'crimson';
           const pc = window.ChappaParticleCore.mount(ui.stageMaskCanvas, { palette: pal });
           let curSt = 'idle';
           stageMask = {
@@ -1992,11 +2001,11 @@
             setIntensity() {},
             setPaused() {},
             setPalette(p) { pc.setPalette(p); },
-            refreshTheme() { pc.setPalette(S.settings.corePalette || 'assimilis'); },
+            refreshTheme() { pc.setPalette(S.settings.corePalette || 'crimson'); },
             loadObj(txt) { return pc.loadObj(txt); },
             destroy() { pc.dispose(); },
           };
-          // Auto-load custom ~/.chappa/modules/*.obj mask into the 22k GPU particle engine if present
+          // Auto-load custom ~/.chappa/modules/*.obj mask into the GPU particle engine if present
           api('/api/mask/obj').then((r) => (r.ok ? r.text() : '')).then((obj) => {
             if (obj && obj.includes('\nv ')) pc.loadObj(obj);
           }).catch(() => {});
@@ -2071,23 +2080,24 @@
     const root = document.createElement('div');
     root.id = 'chappa-core-root';
     const corePalettes = [
-      ['assimilis', '#8b5cf6', 'Assimilis Violet (WebGL2 Particles)'],
+      ['crimson', '#ff1e38', 'Chappa Crimson (Binary 0/1 Guy Fawkes Core)'],
+      ['assimilis', '#8b5cf6', 'Assimilis Violet'],
       ['cyan', '#00e5ff', 'Hologram Cyan'],
-      ['crimson', '#ff2340', 'Crimson Ops'],
       ['matrix', '#22ff7a', 'Emerald Matrix'],
       ['graphite', '#4c8dff', 'Quiet Graphite (Zero Glow)'],
     ];
     root.innerHTML = `
-      <!-- Clean Top Tab Strip: 100% Raw Base DeepSeek UI + Chappa Tabs + Antigravity Model Sharing -->
+      <!-- Crimson Top Tab Strip: 100% Raw Base DeepSeek UI + Chappa Tabs + Local AI + Antigravity -->
       <nav class="cc-nav-strip" aria-label="Chappa V3 Navigation">
         <span class="cc-nav-brand"><span class="cc-pulse-dot"></span>CHAPPA V3</span>
         <button type="button" class="cc-nav-btn" data-view="chat" aria-pressed="true" title="Raw Native DeepSeek Harness UI & Login (Alt+1)">DeepSeek</button>
-        <button type="button" class="cc-nav-btn" data-view="core" aria-pressed="false" title="Assimilis WebGL2 22k-Particle Core Mode + Holograms (Alt+C)">Core</button>
+        <button type="button" class="cc-nav-btn" data-view="core" aria-pressed="false" title="Crimson Binary 0/1 Guy Fawkes Core Mode + Holograms (Alt+C)">Core</button>
         <button type="button" class="cc-nav-btn" data-view="godseye" aria-pressed="false" title="Full Real God's Eye View 3D Cesium Globe (Alt+G)">God's Eye</button>
         <button type="button" class="cc-nav-btn" data-view="vigil" aria-pressed="false" title="Full Real Vigil AI SOC Console (Alt+S)">Vigil SOC</button>
         <button type="button" class="cc-nav-btn" data-act="hackingtool" title="315 HackingTools Vault — John the Ripper, Nmap, Hashcat & Terminal Launch">HackingTool</button>
         <button type="button" class="cc-nav-btn" data-view="terminal" aria-pressed="false" title="Interactive Streaming Ubuntu / WSL / PowerShell Terminal (Alt+T)">Terminal</button>
         <span class="cc-nav-sep"></span>
+        <button type="button" class="cc-nav-btn cc-local-btn" data-act="localai" title="Scan PC Hardware & 1-Click Download Local Abliterated Models">⬇ Local AI</button>
         <button type="button" class="cc-nav-btn cc-agy-btn" data-act="antigravity" title="Share Antigravity Models inside DeepSeek alongside DeepSeek Login"><span class="cc-agy-dot"></span>Antigravity</button>
         <button type="button" class="cc-nav-btn" data-act="ops" title="Runtime Supervisor, Posture, Modules & Auto-Updater (Alt+X)">Ops</button>
         <button type="button" class="cc-nav-btn" data-act="holo-clear" title="Active Hologram Popups">◈ Holo <span class="cc-nav-badge" hidden>0</span></button>
@@ -2105,8 +2115,8 @@
         <div class="cc-controls">${controlsHtml()}</div>
       </section>
 
-      <!-- Full-Bleed Assimilis WebGL2 22k-Particle 3D Command Core Stage -->
-      <section class="cc-stage-overlay" aria-label="Chappa V3 Assimilis Particle Core" hidden>
+      <!-- Full-Bleed Crimson Binary 0/1 Particle Guy Fawkes Core Stage -->
+      <section class="cc-stage-overlay" data-core-pal="crimson" aria-label="Chappa V3 Crimson Binary Guy Fawkes Core" hidden>
         <div class="cc-stage-body">
           <canvas class="cc-stage-matrix" aria-hidden="true" hidden></canvas>
           <canvas class="cc-stage-mask" aria-hidden="true"></canvas>
@@ -2116,14 +2126,14 @@
             <div class="cc-kpi"><span class="cc-kpi-k">FULL GOD'S EYE 3D</span><b class="cc-kpi-gods live">CESIUM 3D · READY</b></div>
             <div class="cc-kpi"><span class="cc-kpi-k">HOLOGRAM STAGE</span><b class="cc-kpi-holo">0 ACTIVE POPUPS</b></div>
             <div class="cc-kpi">
-              <span class="cc-kpi-k">CORE PARTICLE ENGINE · 22K GPU</span>
+              <span class="cc-kpi-k">BINARY 0/1 MASK ENGINE · 26K GPU</span>
               <div class="cc-state-dots">
                 <button type="button" class="cc-sdot active" data-st="idle">IDLE</button>
                 <button type="button" class="cc-sdot" data-st="thinking">THINK</button>
                 <button type="button" class="cc-sdot" data-st="listening">LISTEN</button>
                 <button type="button" class="cc-sdot" data-st="speaking">SPEAK</button>
               </div>
-              <div class="cc-nav-dots" style="margin-top:6px;padding:0;border:none">${corePalettes.map(([k, c, l]) => `<button type="button" class="cc-mini-dot" data-core-pal="${k}" title="${l}" style="background:${c};color:${c}" aria-pressed="${k === 'assimilis'}"></button>`).join('')}</div>
+              <div class="cc-nav-dots" style="margin-top:6px;padding:0;border:none">${corePalettes.map(([k, c, l]) => `<button type="button" class="cc-mini-dot" data-core-pal="${k}" title="${l}" style="background:${c};color:${c}" aria-pressed="${k === 'crimson'}"></button>`).join('')}</div>
             </div>
           </aside>
 
@@ -2143,28 +2153,28 @@
               <strong>Interactive Terminal</strong>
               <small>Ubuntu · WSL · PowerShell</small>
             </button>
-            <button type="button" class="cc-node n-br" data-orbit="ops">
-              <span class="cc-node-tag">315 TOOLS + MODELS</span>
-              <strong>HackingTool &amp; Antigravity</strong>
-              <small>John · Nmap · Hashcat · Shared Models</small>
+            <button type="button" class="cc-node n-br" data-orbit="localai">
+              <span class="cc-node-tag">1-CLICK LOCAL AI</span>
+              <strong>Abliterated Models &amp; Scan</strong>
+              <small>Auto Hardware Scan · Ollama · 315 Tools</small>
             </button>
           </div>
 
-          <div class="cc-stage-status"><span class="cc-pulse-dot"></span><span class="cc-state">ASSIMILIS WEBGL2 PARTICLE CORE · ONLINE</span></div>
+          <div class="cc-stage-status"><span class="cc-pulse-dot"></span><span class="cc-state">CHAPPA V3 · BINARY 0/1 HACKER CORE ONLINE</span></div>
         </div>
 
         <footer class="cc-cmd-dock">
           <div class="cc-cmd-chips">
+            <button type="button" class="cc-chip" data-open-local="1">⬇ 1-Click Local Abliterated Model</button>
             <button type="button" class="cc-chip" data-cmd="Look up info on alex.mercer@gmail.com">◈ Gmail OSINT Hologram</button>
             <button type="button" class="cc-chip" data-cmd="Draw attack kill-chain diagram">❖ Draw Diagram Hologram</button>
             <button type="button" class="cc-chip" data-cmd="Show Frankfurt 185.220.101.4 on God's Eye View">◎ Plot on Full God's Eye</button>
             <button type="button" class="cc-chip" data-cmd="Open terminal popup">⌘ Terminal Hologram</button>
             <button type="button" class="cc-chip" data-cmd="Open ops 315 tools">⛨ 315 HackingTools</button>
-            <button type="button" class="cc-chip" data-cmd="Show telemetry chart">▤ Telemetry Chart</button>
           </div>
           <form class="cc-cmd-form">
             <span class="cc-cmd-sigil">◈</span>
-            <input type="text" class="cc-cmd-input" autocomplete="off" placeholder="Send to DeepSeek / Antigravity or summon a Hologram (e.g. 'look up info on user@gmail.com', 'open terminal', 'fly to Frankfurt')...">
+            <input type="text" class="cc-cmd-input" autocomplete="off" placeholder="Send to DeepSeek / Local Abliterated / Antigravity or summon a Hologram...">
             <div class="cc-controls" style="padding:0">${controlsHtml()}</div>
             <button type="submit" class="cc-act-btn primary">Run</button>
           </form>
@@ -2207,14 +2217,15 @@
         </div>
       </section>
 
-      <!-- Chappa V3 Slide-Over Ops & Antigravity Drawer -->
+      <!-- Chappa V3 Slide-Over Ops, Local AI & Antigravity Drawer -->
       <aside class="cc-ops" aria-label="Chappa V3 Operations Drawer" data-open="false">
         <div class="cc-ops-head">
-          <div><h2>CHAPPA V3 OPS</h2><small>Antigravity Models · 315 HackingTools · Runtime · Vigil</small></div>
+          <div><h2>CHAPPA V3 OPS</h2><small>Local Abliterated AI · Antigravity · 315 Tools · Vigil</small></div>
           <button class="cc-btn cc-ops-close" type="button" title="Close Ops">${ICON.close}</button>
         </div>
         <div class="cc-ops-tabs">
-          <button type="button" class="cc-ops-tab active" data-otab="antigravity">Antigravity</button>
+          <button type="button" class="cc-ops-tab active" data-otab="localai">Local AI</button>
+          <button type="button" class="cc-ops-tab" data-otab="antigravity">Antigravity</button>
           <button type="button" class="cc-ops-tab" data-otab="tools">315 Tools</button>
           <button type="button" class="cc-ops-tab" data-otab="runtime">Runtime</button>
           <button type="button" class="cc-ops-tab" data-otab="osint">Posture</button>
@@ -2261,11 +2272,12 @@
     root.querySelector('.cc-expand').addEventListener('click', () => openView('core'));
     dragDock(root.querySelector('.cc-dock-head'));
 
-    // Wire Top Bar: DeepSeek, Core, God's Eye, Vigil SOC, HackingTool, Terminal, Antigravity, Ops, Voice
+    // Wire Top Bar: DeepSeek, Core, God's Eye, Vigil SOC, HackingTool, Terminal, Local AI, Antigravity, Ops, Voice
     root.querySelectorAll('.cc-nav-btn[data-view]').forEach((b) => {
       b.addEventListener('click', () => openView(b.dataset.view));
     });
     root.querySelector('[data-act="hackingtool"]').addEventListener('click', () => openOps(true, 'tools'));
+    root.querySelector('[data-act="localai"]').addEventListener('click', () => openOps(true, 'localai'));
     root.querySelector('[data-act="antigravity"]').addEventListener('click', () => openOps(true, 'antigravity'));
     root.querySelector('[data-act="ops"]').addEventListener('click', () => openOps(true, 'runtime'));
     root.querySelector('[data-act="studio"]').addEventListener('click', () => openStudio());
@@ -2303,10 +2315,14 @@
         if (target === 'vigil') openView('vigil');
         else if (target === 'godseye') openView('godseye');
         else if (target === 'terminal') openView('terminal');
+        else if (target === 'localai') openOps(true, 'localai');
         else if (target === 'ops') openOps(true, 'tools');
         else if (target === 'osint') lookupEmail('alex.mercer@gmail.com');
         else if (target === 'diagram') drawDiagram(SAMPLE_DIAGRAM, 'CHAPPA V3 · SYSTEM & KILL-CHAIN');
       });
+    });
+    root.querySelectorAll('.cc-chip[data-open-local]').forEach((c) => {
+      c.addEventListener('click', () => openOps(true, 'localai'));
     });
     root.querySelectorAll('.cc-chip[data-cmd]').forEach((c) => {
       c.addEventListener('click', () => runCommand(c.dataset.cmd));
@@ -2398,9 +2414,174 @@
     }
   }
 
+  let pullPollTimer = 0;
+
   async function renderOps() {
     if (!ui.opsBody) return;
-    const tab = S.opsTab || 'antigravity';
+    const tab = S.opsTab || 'localai';
+    clearTimeout(pullPollTimer);
+
+    if (tab === 'localai') {
+      ui.opsBody.innerHTML = '<div class="cc-ops-card"><h3>Scanning Your PC Hardware &amp; Local AI Runtime...</h3><div style="font-size:11.5px;color:#e4cbd0">Checking GPU VRAM, System RAM, CPU cores, free disk space, and Ollama...</div></div>';
+      let scan = null;
+      try {
+        const r = await api('/api/local-models/scan');
+        if (r.ok) scan = await r.json();
+      } catch { /* offline */ }
+      if (!scan || !scan.ok) {
+        ui.opsBody.innerHTML = '<div class="cc-ops-card"><h3>Hardware Scan Unavailable</h3><div style="font-size:11.5px;color:#fda4af">Could not reach <code>/chappa-core/api/local-models/scan</code>.</div></div>';
+        return;
+      }
+      S.localScan = scan;
+      const hw = scan.hardware || {};
+      const ol = scan.ollama || {};
+      const rec = scan.recommendation || {};
+      const pull = scan.activePull || {};
+      const models = Array.isArray(scan.models) ? scan.models : [];
+      const best = models.find((m) => m.recommended) || models[0];
+      const gpuLabel = hw.gpus && hw.gpus.length
+        ? hw.gpus.map((g) => `${g.name}${g.vramGb ? ` (${g.vramGb} GB VRAM)` : ''}`).join(' + ')
+        : 'No dedicated GPU detected (CPU RAM mode)';
+
+      const fmtMB = (b) => (b > 1e9 ? `${(b / (1024 ** 3)).toFixed(2)} GB` : `${Math.round((b || 0) / (1024 * 1024))} MB`);
+      const fitStyle = (fit) => (fit === 'ideal'
+        ? 'color:#2ee59d;border-color:rgba(46,229,157,.45);background:rgba(46,229,157,.12)'
+        : fit === 'good'
+          ? 'color:#38bdf8;border-color:rgba(56,189,248,.45);background:rgba(56,189,248,.12)'
+          : fit === 'tight'
+            ? 'color:#ffb84d;border-color:rgba(255,184,77,.45);background:rgba(255,184,77,.12)'
+            : 'color:#ff6b7d;border-color:rgba(255,30,56,.45);background:rgba(255,30,56,.12)');
+
+      ui.opsBody.innerHTML = `
+        <div class="cc-ops-card">
+          <h3>Your Device Hardware Scan</h3>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
+            <span class="cc-svc-pill ${ol.running ? 'live' : 'off'}">${ol.running ? `OLLAMA LIVE · ${ol.installed ? ol.installed.length : 0} INSTALLED` : (ol.binary ? 'OLLAMA STOPPED' : 'OLLAMA NOT INSTALLED')}</span>
+            <button type="button" class="cc-act-btn cc-local-rescan">↻ Re-Scan PC</button>
+          </div>
+          <div class="cc-svc-row"><div class="cc-svc-meta"><b>GPU / VRAM</b><small>${esc(gpuLabel)}</small></div><span class="cc-svc-pill ${hw.totalVramGb >= 6 ? 'live' : 'off'}">${hw.totalVramGb ? `${esc(hw.totalVramGb)} GB` : 'CPU'}</span></div>
+          <div class="cc-svc-row" style="margin-top:5px"><div class="cc-svc-meta"><b>CPU &amp; Memory</b><small>${esc(hw.cpuModel || 'CPU')} (${esc(hw.cpuCores || 0)} threads) · ${esc(hw.totalRamGb || 0)} GB RAM · ${esc(hw.freeDiskGb || 0)} GB free disk</small></div></div>
+          <div class="cc-svc-row" style="margin-top:5px"><div class="cc-svc-meta"><b>Detected Tier</b><small>${esc(rec.tierLabel || 'Auto')} · Models register straight into DeepSeek's Model Picker under <b>Local AI</b></small></div></div>
+          ${!ol.running ? `<div class="cc-ops-row" style="margin-top:8px">
+            ${ol.binary
+              ? '<button type="button" class="cc-act-btn primary cc-ol-start">▶ Start Local Ollama Service</button>'
+              : '<button type="button" class="cc-act-btn primary cc-ol-install">⬇ Install Ollama (1-Click)</button>'}
+            <a class="cc-act-btn" href="https://ollama.com/download" target="_blank" rel="noopener" style="text-decoration:none">Manual Download ↗</a>
+          </div>` : ''}
+          <div class="cc-local-msg" style="font-size:11.5px;color:#ffb8c2;margin-top:4px">${scan.installState && scan.installState.running ? esc(scan.installState.status) : (scan.installState && scan.installState.error ? esc(scan.installState.error) : '')}</div>
+        </div>
+
+        ${pull.running || pull.percent > 0 || pull.error ? `
+        <div class="cc-ops-card" style="border-color:rgba(255,30,56,.6)">
+          <h3>${pull.running ? 'Downloading Local Model...' : (pull.error ? 'Download Error' : 'Download Complete')}</h3>
+          <div style="font-size:12px;color:#fff;font-weight:700">${esc(pull.model || '')}</div>
+          <div style="font-size:11px;color:#e4cbd0">${esc(pull.error || pull.status || '')}${pull.total ? ` · ${fmtMB(pull.completed)} / ${fmtMB(pull.total)} (${pull.percent}%)` : ''}</div>
+          <div style="height:8px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:6px">
+            <div style="height:100%;width:${Math.max(pull.running ? 4 : 0, pull.percent || 0)}%;background:linear-gradient(90deg,#ff1e38,#ff6b7d);transition:width .25s"></div>
+          </div>
+        </div>` : ''}
+
+        ${best ? `
+        <div class="cc-ops-card" style="border-color:rgba(255,30,56,.75);background:rgba(255,30,56,.08)">
+          <h3>★ Best Abliterated Match For Your PC</h3>
+          <div style="font-size:13px;font-weight:800;color:#fff">${esc(best.name)}</div>
+          <div style="font-size:11px;color:#f4d5da;margin-top:2px">${esc(best.note)}</div>
+          <div style="font-size:10.5px;color:#ffb8c2;margin-top:4px"><code>${esc(best.id)}</code> · ${esc(best.sizeGb)} GB · ${esc(best.fitNote)}</div>
+          <div class="cc-ops-row" style="margin-top:8px">
+            <button type="button" class="cc-act-btn primary cc-pull-btn" data-model="${esc(best.id)}" ${pull.running ? 'disabled' : ''}>${best.installed ? '✓ Installed (Re-Pull / Update)' : `⬇ 1-Click Download ${esc(best.params)} (${esc(best.sizeGb)} GB)`}</button>
+          </div>
+        </div>` : ''}
+
+        <div class="cc-ops-card">
+          <h3>All Hardware-Ranked Abliterated &amp; Local Models</h3>
+          <div style="display:flex;flex-direction:column;gap:7px">
+            ${models.map((m) => `
+              <div class="cc-tool-card">
+                <div class="cc-tool-head">
+                  <b>${esc(m.name)}</b>
+                  <span class="cc-team-badge" style="${fitStyle(m.fit)}">${esc(m.fit.toUpperCase())}</span>
+                </div>
+                <div class="cc-tool-desc">${esc(m.note)}</div>
+                <div style="font-size:10.5px;color:#c9aeb4">${esc(m.params)} · ${esc(m.sizeGb)} GB · ${esc(m.fitNote)}${m.supportsTools ? ' · MCP Tools' : ''}${m.supportsThinking ? ' · Thinking' : ''}</div>
+                <div class="cc-ops-row" style="margin-top:4px">
+                  <button type="button" class="cc-act-btn ${m.installed ? '' : 'primary'} cc-pull-btn" style="padding:4px 9px" data-model="${esc(m.id)}" ${pull.running ? 'disabled' : ''}>${m.installed ? '✓ Installed' : '⬇ Download'}</button>
+                  ${m.installed ? `<button type="button" class="cc-act-btn cc-del-model" style="padding:4px 9px" data-model="${esc(m.id)}">Remove</button>` : ''}
+                </div>
+              </div>`).join('')}
+          </div>
+        </div>
+
+        <div class="cc-ops-card">
+          <h3>Pull Any Custom Ollama or Hugging Face GGUF Model</h3>
+          <div class="cc-ops-row">
+            <input type="text" class="cc-ops-input cc-custom-model-in" placeholder="e.g. hf.co/mlabonne/Meta-Llama-3.1-8B-Instruct-abliterated-GGUF:Q4_K_M">
+            <button type="button" class="cc-act-btn primary cc-custom-pull-go" ${pull.running ? 'disabled' : ''}>⬇ Pull</button>
+          </div>
+          <div style="font-size:10.5px;color:#c9aeb4">Once downloaded, select <b>Local AI (Ollama / Abliterated)</b> directly in DeepSeek Harness's Model Picker!</div>
+        </div>`;
+
+      const msgEl = ui.opsBody.querySelector('.cc-local-msg');
+      const startPull = async (tag) => {
+        if (!tag) return;
+        msgEl.textContent = `Starting download of ${tag}...`;
+        const r = await api('/api/local-models/pull', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ model: tag }),
+        });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || !j.ok) {
+          msgEl.textContent = j.error || `Download failed (HTTP ${r.status})`;
+          showBubble('Local AI', j.error || 'Download failed');
+          return;
+        }
+        showBubble('Local AI', `Downloading ${tag}...`);
+        renderOps();
+      };
+
+      ui.opsBody.querySelector('.cc-local-rescan').addEventListener('click', () => renderOps());
+      const startBtn = ui.opsBody.querySelector('.cc-ol-start');
+      if (startBtn) {
+        startBtn.addEventListener('click', async () => {
+          msgEl.textContent = 'Starting local Ollama daemon...';
+          const r = await api('/api/local-models/ollama/start', { method: 'POST' });
+          const j = await r.json().catch(() => ({}));
+          msgEl.textContent = j.ok ? 'Ollama is now LIVE!' : (j.error || 'Could not start Ollama.');
+          renderOps();
+        });
+      }
+      const instBtn = ui.opsBody.querySelector('.cc-ol-install');
+      if (instBtn) {
+        instBtn.addEventListener('click', async () => {
+          msgEl.textContent = 'Launching 1-click Ollama installer...';
+          const r = await api('/api/local-models/ollama/install', { method: 'POST' });
+          const j = await r.json().catch(() => ({}));
+          msgEl.textContent = j.status || j.error || 'Installer triggered.';
+          if (j.installing) pullPollTimer = setTimeout(() => { if (S.opsTab === 'localai') renderOps(); }, 3500);
+        });
+      }
+      ui.opsBody.querySelectorAll('.cc-pull-btn').forEach((b) => {
+        b.addEventListener('click', () => startPull(b.dataset.model));
+      });
+      ui.opsBody.querySelectorAll('.cc-del-model').forEach((b) => {
+        b.addEventListener('click', async () => {
+          await api(`/api/local-models?model=${encodeURIComponent(b.dataset.model)}`, { method: 'DELETE' });
+          showBubble('Local AI', `Removed ${b.dataset.model}`);
+          renderOps();
+        });
+      });
+      ui.opsBody.querySelector('.cc-custom-pull-go').addEventListener('click', () => {
+        const tag = ui.opsBody.querySelector('.cc-custom-model-in').value.trim();
+        if (tag) startPull(tag);
+      });
+
+      if (pull.running || (scan.installState && scan.installState.running)) {
+        pullPollTimer = setTimeout(() => {
+          if (ui.ops && ui.ops.dataset.open === 'true' && S.opsTab === 'localai') renderOps();
+        }, 1200);
+      }
+      return;
+    }
 
     if (tab === 'antigravity') {
       await refreshAntigravity();
@@ -2929,7 +3110,7 @@
   }
 
   window.ChappaCore = {
-    version: '3.0.3',
+    version: '3.0.4',
     base: BASE,
     createMask,
     speak,
