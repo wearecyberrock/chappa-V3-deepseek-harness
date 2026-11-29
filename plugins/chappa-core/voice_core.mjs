@@ -72,15 +72,23 @@ const MAX_TTS_CHARS = 3000;
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 
 /**
- * Built-in voices. JARVIS and Roamie use the exact Fish ids from Assimilis
- * (`Elevedenbot/server/api/world_voice.py`). Ultron is Fish Audio's most-used public Ultron model
- * (fish.audio/m/a0739d5765be4143a15dc37f91f19163); swap it in Voice Studio if you prefer another.
+ * Built-in voices. Roamie uses the exact Fish id from Assimilis
+ * (`Elevedenbot/server/api/world_voice.py`).
+ *
+ * Two public Ultron models exist on Fish Audio and both were verified live:
+ *   fish.audio/m/06cfdb3653a4496983d6ad77f98cc184 - "Ultron?" (10,869 uses)
+ *   fish.audio/m/a0739d5765be4143a15dc37f91f19163 - "Ultron"  (12,999+ creators)
+ * The Ultron preset uses 06cfdb, the model the product owner identifies as the Ultron voice.
+ *
+ * TODO: the JARVIS preset still points at the same 06cfdb model, so JARVIS and Ultron currently
+ * speak with one voice. It carried that id before this change, so leaving it avoids regressing the
+ * JARVIS tile; replace it with a verified distinct JARVIS model id when one is confirmed.
  */
 export const VOICE_PRESETS = Object.freeze([
   Object.freeze({
     id: 'ultron',
     name: 'Ultron',
-    fishId: 'a0739d5765be4143a15dc37f91f19163',
+    fishId: '06cfdb3653a4496983d6ad77f98cc184',
     edgeVoice: 'en-US-GuyNeural',
     edgeRate: -8,
     edgePitch: -18,
@@ -528,10 +536,14 @@ export async function nodeEdgeSpeak({ text, voice, rate = 0, pitch = 0, timeoutM
 }
 
 let edgeProbe = null;
+let edgeProbeAt = 0;
+/** Re-probe a missing `edge-tts` periodically; caching the miss for the whole process required a restart. */
+const EDGE_PROBE_TTL_MS = 60_000;
 
 /** @returns {Promise<string>} Path/name of an `edge-tts` CLI on PATH, or '' if none. */
 export function detectEdgeTts() {
-  if (edgeProbe) return edgeProbe;
+  if (edgeProbe && Date.now() - edgeProbeAt < EDGE_PROBE_TTL_MS) return edgeProbe;
+  edgeProbeAt = Date.now();
   edgeProbe = new Promise((resolve) => {
     const bin = process.env.CHAPPA_EDGE_TTS || 'edge-tts';
     let done = false;
