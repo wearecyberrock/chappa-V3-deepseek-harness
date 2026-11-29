@@ -253,7 +253,7 @@ jobs:
               }
               $combined = (Read-SharedText $smokeOut) + "`n" + (Read-SharedText $smokeErr)
               $clean = [regex]::Replace($combined, "\x1b\[[0-9;]*m", "")
-              $m = [regex]::Match($clean, "(https?://127\.0\.0\.1:17395/[^\s`"'\<\>]*)")
+              $m = [regex]::Match($clean, "(https?://127\.0\.0\.1:17395/\?[^\s`"'\<\>]*token=[A-Za-z0-9._~-]+)")
               if ($m.Success) {
                 $detectedUrl = $m.Groups[1].Value.TrimEnd(".", ",", ";", ")")
                 break
@@ -263,12 +263,13 @@ jobs:
             if (-not $detectedUrl) {
               $o = Read-SharedText $smokeOut
               $e = Read-SharedText $smokeErr
-              throw "LIVE BOOT TIMED OUT waiting for dsh web URL`nSTDOUT:`n$o`nSTDERR:`n$e"
+              throw "LIVE BOOT TIMED OUT waiting for tokenized dsh web URL`nSTDOUT:`n$o`nSTDERR:`n$e"
             }
-            Write-Host "Live dsh web booted at: $detectedUrl"
+            Write-Host "Live dsh web booted with owner auth token URL"
 
             $rootResp = Invoke-WebRequest -Uri $detectedUrl -SessionVariable smokeSess -UseBasicParsing -TimeoutSec 15
             if ($rootResp.StatusCode -ne 200) { throw "Root index HTTP $($rootResp.StatusCode)" }
+            if ($rootResp.Content -match "Connect to this Host") { throw "Root index unexpectedly landed on Connect to this Host pairing screen!" }
             if ($rootResp.Content -notmatch "chappa-particle-core\.js") { throw "Root index missing chappa-particle-core.js injection" }
             if ($rootResp.Content -notmatch "chappa-core\.js") { throw "Root index missing chappa-core.js injection" }
 
@@ -284,7 +285,7 @@ jobs:
               throw "chappa-particle-core.js asset failed"
             }
 
-            Write-Host "LIVE WINDOWS BOOT SMOKE 100% PASSED: Real DeepSeek Harness + All 5 @chappa/* Plugins + Particle Core + Antigravity ($($agyJson.models.Count) shared models)"
+            Write-Host "LIVE WINDOWS BOOT SMOKE 100% PASSED: Auto-Authenticated Real DeepSeek Harness + All 5 @chappa/* Plugins + Particle Core + Antigravity ($($agyJson.models.Count) shared models)"
           } finally {
             if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
             Remove-Item -Recurse -Force $smokeRoot -ErrorAction SilentlyContinue
@@ -322,22 +323,24 @@ jobs:
       - name: Publish GitHub Release with Direct Setup.exe Download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.0.1-alpha
-          name: "Chappa V3.0.1 Alpha — Raw DeepSeek Harness + DeepSeek Login + Antigravity Shared Models + Assimilis WebGL2 Core"
+          tag_name: v3.0.2-alpha
+          name: "Chappa V3.0.2 Alpha — Instant Auto-Login into Raw DeepSeek Harness + Antigravity Shared Models + Assimilis WebGL2 Core"
           body: |
-            ## Chappa V3.0.1 Alpha — Windows Desktop Setup.exe
+            ## Chappa V3.0.2 Alpha — Windows Desktop Setup.exe
 
-            **100% Raw Native DeepSeek Harness + DeepSeek Login + Antigravity Model Sharing + Assimilis WebGL2 22k-Particle Core + God's Eye + Vigil SOC + 315 HackingTools.**
+            **Instant auto-authenticated launch straight into 100% Raw Base DeepSeek Harness + DeepSeek Login + Antigravity Shared Models + Assimilis WebGL2 22k-Particle Core + God's Eye + Vigil SOC + 315 HackingTools.**
 
-            ### What's Fixed & Upgraded in v3.0.1-alpha
-            - **Fixed Windows DeepSeek Boot Bug**: Fixed `--patch` CLI argument ordering so real Full DeepSeek Harness (`dsh web`) boots immediately on Windows with full **DeepSeek Login**, chat, sessions, agents, and settings untouched! Verified by a live Windows boot smoke test in CI before packaging.
-            - **100% Raw Base DeepSeek UI by Default**: Removed forced crimson theme override and floating corner dock — DeepSeek looks and works exactly like stock DeepSeek, with a clean collapsible top tab strip (`DeepSeek` · `Core` · `God's Eye` · `Vigil SOC` · `HackingTool` · `Terminal` · `Antigravity`).
-            - **Antigravity Model Sharing Alongside DeepSeek Login**: Native `antigravity` LLM adapter registered directly beside `deepseek-official` inside DeepSeek's own Model Picker (`Gemini 4 Argon`, `Claude Opus 5.5`, `Claude Sonnet 5.5`, `Gemini 3.8 Flash`, `GPT-OSS 120B`, `Gemini 2.5 Pro/Flash`). Auto-detects local `agy` CLI & `~/.gemini` OAuth tokens or optional Gemini API key (`0600` local storage).
-            - **Assimilis WebGL2 22k-Particle 3D Core Face**: Replaced the old floating `1`/`0` binary face with real GPU GLSL ES 3.00 volumetric particles + 6 tilted orbital rings + voice-reactive mouth + custom `.obj` mesh sampling + 5 Assimilis palettes.
-            - **Auto-Mounted HackingTool MCP (315 Tools including John the Ripper, Nmap, Hashcat, Hydra)**: Automatically detects Ubuntu/WSL on Windows and mounts `mcp__hackingtool__*` directly into DeepSeek's tools, plus the searchable 315-tool vault tab.
+            ### Fixed in v3.0.2-alpha
+            - **Eliminated the "Connect to this Host / Pair this device" screen on Windows launch**: Fixed a startup race in `chappa-desktop/main.js` where the HTTP poller treated `401 Unauthorized` as ready 600 ms before `dsh web` printed its owner `?token=...` auto-login URL. Electron now strictly waits for the full `?token=` URL so you land immediately inside Raw DeepSeek Harness on launch!
+
+            ### Full Chappa V3 Feature Set
+            - **100% Raw Base DeepSeek UI & DeepSeek Login** with a slim collapsible top tab bar (`DeepSeek` · `Core` · `God's Eye` · `Vigil SOC` · `HackingTool` · `Terminal` · `Antigravity` · `Ops` · `Holo` · `Voice`).
+            - **Antigravity Model Sharing** registered natively beside DeepSeek inside DeepSeek's own Model Picker (`Gemini 4 Argon`, `Claude Opus 5.5`, `Claude Sonnet 5.5`, `Gemini 3.8 Flash`, `GPT-OSS 120B`, `Gemini 2.5 Pro/Flash`).
+            - **Assimilis WebGL2 22k-Particle 3D Core Face** with 6 orbital rings, glowing eyes, voice-reactive mouth, 5 palettes & custom `.obj` mesh sampling.
+            - **Auto-Mounted HackingTool MCP (315 tools incl. John the Ripper, Nmap, Hashcat, Hydra)** + Full 3D God's Eye (Cesium) + Full Vigil AI SOC + Interactive Streaming Terminal.
 
             ### Auto-Updating Installer
-            - Run **`Chappa-V3-Setup-3.0.1.exe`** directly over `v3.0.0-alpha` (existing installs automatically prompt you to update). All `~/.dsh` DeepSeek sessions & accounts and `~/.chappa` settings are preserved.
+            - Run **`Chappa-V3-Setup-3.0.2.exe`** right over `v3.0.1-alpha` / `v3.0.0-alpha` — all `~/.dsh` DeepSeek sessions & accounts and `~/.chappa` settings are preserved.
           files: |
             chappa-desktop/dist/*.exe
             chappa-desktop/dist/SHA256SUMS.txt

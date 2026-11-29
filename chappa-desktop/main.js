@@ -267,7 +267,9 @@ function probeHttp(url) {
   return new Promise((resolve) => {
     const req = http.get(url, (res) => {
       res.resume();
-      resolve(res.statusCode >= 200 && res.statusCode < 500);
+      // Strictly require 2xx — NEVER treat 401 Unauthorized as ready, otherwise we race ahead
+      // of dsh web printing its ?token=<launchToken> auto-login URL and hit the Pairing screen.
+      resolve(res.statusCode >= 200 && res.statusCode < 300);
     });
     req.on("error", () => resolve(false));
     req.setTimeout(1200, () => {
@@ -333,14 +335,19 @@ function startFullDeepSeekHarness(paths, port) {
     let settled = false;
     let detectedUrl = "";
     let recentOutput = "";
+    let lineBuf = "";
+    let flushTimer = null;
     const ansiRe = /\x1b\[[0-9;]*m/g;
-    const urlRe = /(https?:\/\/127\.0\.0\.1:\d+\/[^\s"'<>]*)/i;
+    // Always match the full owner-authenticated ?token= launch URL so Electron exchanges the
+    // session cookie automatically and lands straight inside DeepSeek (no "Connect to this Host").
+    const tokenUrlRe = /(https?:\/\/127\.0\.0\.1:\d+\/\?[^\s"'<>]*token=[A-Za-z0-9._~-]+)/i;
 
     const finish = (url) => {
       if (settled) return;
       settled = true;
       clearInterval(poller);
       clearTimeout(timer);
+      if (flushTimer) clearTimeout(flushTimer);
       resolve(url);
     };
 
@@ -349,7 +356,16 @@ function startFullDeepSeekHarness(paths, port) {
       settled = true;
       clearInterval(poller);
       clearTimeout(timer);
+      if (flushTimer) clearTimeout(flushTimer);
       reject(err);
+    };
+
+    const scanLine = (line) => {
+      const m = tokenUrlRe.exec(line);
+      if (m && m[1]) {
+        detectedUrl = m[1].replace(/[.,;)]+$/, "");
+        finish(detectedUrl);
+      }
     };
 
     const handleChunk = (buf) => {
@@ -357,10 +373,19 @@ function startFullDeepSeekHarness(paths, port) {
       logStream.write(txt);
       const clean = txt.replace(ansiRe, "");
       recentOutput = (recentOutput + clean).slice(-2400);
-      const m = urlRe.exec(clean);
-      if (m && m[1]) {
-        detectedUrl = m[1].replace(/[.,;)]+$/, "");
-        finish(detectedUrl);
+      lineBuf += clean;
+      let nl = lineBuf.indexOf("\n");
+      while (nl !== -1) {
+        const line = lineBuf.slice(0, nl);
+        lineBuf = lineBuf.slice(nl + 1);
+        scanLine(line);
+        nl = lineBuf.indexOf("\n");
+      }
+      if (!settled && lineBuf.includes("token=")) {
+        if (flushTimer) clearTimeout(flushTimer);
+        flushTimer = setTimeout(() => {
+          scanLine(lineBuf);
+        }, 250);
       }
     };
 
@@ -379,13 +404,14 @@ function startFullDeepSeekHarness(paths, port) {
       }
     });
 
+    // Only falls back to unauthenticated URL if the server explicitly answers HTTP 200 without auth.
     const fallbackBase = `http://127.0.0.1:${port}/`;
     const poller = setInterval(async () => {
       if (detectedUrl) return finish(detectedUrl);
       if (await probeHttp(`${fallbackBase}chappa-core/api/status`)) {
         finish(fallbackBase);
       }
-    }, 600);
+    }, 1000);
 
     const timer = setTimeout(() => {
       fail(new Error(`Timed out waiting for DeepSeek Harness web server (log: ${logPath})`));

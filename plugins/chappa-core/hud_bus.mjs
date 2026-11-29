@@ -39,7 +39,7 @@ function resolveHackingToolCatalog() {
   }
   return candidates[candidates.length - 1];
 }
-export const CHAPPA_V3_VERSION = '3.0.1';
+export const CHAPPA_V3_VERSION = '3.0.2';
 const GITHUB_RELEASES_API = 'https://api.github.com/repos/wearecyberrock/chappa-V3-deepseek-harness/releases?per_page=8';
 
 const MAX_BUS_EVENTS = 160;
