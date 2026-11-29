@@ -18,7 +18,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -42,10 +42,14 @@ import {
 } from './index.js';
 import { startStandaloneServer } from './server.mjs';
 import {
+  FISH_MODELS,
   VOICE_PRESETS,
   assetsPresent,
   chooseSttEngine,
   configFile,
+  discoverAssimilisFishKey,
+  fishSpeak,
+  nodeEdgeSpeak,
   sanitizeSettings,
   speakableText,
 } from './voice_core.mjs';
@@ -205,6 +209,7 @@ test('voice presets, speakableText stripping, sanitizeSettings, and STT selectio
 
   const orig = { ...process.env };
   try {
+    process.env.CHAPPA_DISABLE_ASSIMILIS_KEY_DISCOVERY = '1';
     delete process.env.FISH_AUDIO_API_KEY;
     delete process.env.FISH_API_KEY;
     delete process.env.GROQ_API_KEY;
@@ -305,6 +310,7 @@ test('live standalone server: assets, status, 0600 settings, Fish TTS + fallback
   const tmpHome = mkdtempSync(path.join(os.tmpdir(), 'chappa-core-test-'));
   const savedEnv = {
     CHAPPA_HOME: process.env.CHAPPA_HOME,
+    CHAPPA_DISABLE_ASSIMILIS_KEY_DISCOVERY: process.env.CHAPPA_DISABLE_ASSIMILIS_KEY_DISCOVERY,
     FISH_AUDIO_API_KEY: process.env.FISH_AUDIO_API_KEY,
     FISH_API_KEY: process.env.FISH_API_KEY,
     GROQ_API_KEY: process.env.GROQ_API_KEY,
@@ -312,6 +318,7 @@ test('live standalone server: assets, status, 0600 settings, Fish TTS + fallback
     CHAPPA_WHISPER_URL: process.env.CHAPPA_WHISPER_URL,
   };
   process.env.CHAPPA_HOME = tmpHome;
+  process.env.CHAPPA_DISABLE_ASSIMILIS_KEY_DISCOVERY = '1';
   delete process.env.FISH_AUDIO_API_KEY;
   delete process.env.FISH_API_KEY;
   delete process.env.GROQ_API_KEY;
@@ -324,8 +331,8 @@ test('live standalone server: assets, status, 0600 settings, Fish TTS + fallback
     const u = String(url);
     fishCalls.push({ url: u, headers: init?.headers });
     if (u.endsWith('/v1/tts')) {
-      // Simulate first model returning 503, second succeeding to test model fallback chain.
-      if (init?.headers?.model === 's2.1-pro-free') {
+      // Simulate first model (drama-3) returning 503, second (s2.1-pro) succeeding to test fallback chain.
+      if (init?.headers?.model === 'drama-3') {
         return new Response('busy', { status: 503 });
       }
       return new Response(fakeMp3, { status: 200, headers: { 'content-type': 'audio/mpeg' } });
@@ -339,7 +346,7 @@ test('live standalone server: assets, status, 0600 settings, Fish TTS + fallback
     return new Response('not found', { status: 404 });
   };
 
-  const srv = await startStandaloneServer({ port: 0, fetchImpl: mockFetch });
+  const srv = await startStandaloneServer({ port: 0, fetchImpl: mockFetch, nodeEdgeSpeakImpl: null });
   const base = `http://127.0.0.1:${srv.port}/chappa-core`;
 
   try {
@@ -356,6 +363,7 @@ test('live standalone server: assets, status, 0600 settings, Fish TTS + fallback
     const st1 = await (await fetch(`${base}/api/status`)).json();
     assert.equal(st1.ok, true);
     assert.equal(st1.tts.fish.keySet, false);
+    assert.deepEqual(st1.tts.fish.models, ['drama-3', 's2.1-pro', 's2.1-pro-free', 's1']);
     assert.equal(st1.stt.active, 'browser');
     assert.equal(st1.voices.length, 3);
 
@@ -385,7 +393,7 @@ test('live standalone server: assets, status, 0600 settings, Fish TTS + fallback
       assert.equal(statSync(configFile()).mode & 0o777, 0o600);
     }
 
-    // 5. TTS with Fish key hits Fish API with fallback from s2.1-pro-free -> s2.1-pro.
+    // 5. TTS with Fish key hits Fish API with fallback from drama-3 -> s2.1-pro.
     const ttsFish = await fetch(`${base}/api/tts`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -395,7 +403,7 @@ test('live standalone server: assets, status, 0600 settings, Fish TTS + fallback
     assert.equal(ttsFish.headers.get('content-type'), 'audio/mpeg');
     assert.equal(ttsFish.headers.get('x-chappa-engine'), 'fish:s2.1-pro');
     assert.equal((await ttsFish.arrayBuffer()).byteLength, fakeMp3.length);
-    assert.ok(fishCalls.some((c) => c.url.endsWith('/v1/tts') && c.headers?.model === 's2.1-pro-free'));
+    assert.ok(fishCalls.some((c) => c.url.endsWith('/v1/tts') && c.headers?.model === 'drama-3'));
     assert.ok(fishCalls.some((c) => c.url.endsWith('/v1/tts') && c.headers?.model === 's2.1-pro'));
 
     // 6. Voice Studio add custom Fish URL + delete.
@@ -434,6 +442,188 @@ test('live standalone server: assets, status, 0600 settings, Fish TTS + fallback
   } finally {
     await srv.close();
     rmSync(tmpHome, { recursive: true, force: true });
+    for (const [k, v] of Object.entries(savedEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});
+
+test('v3.0.3 voice engine: drama-3 402 fallback vs 401 fast-fail, Assimilis key auto-discovery, built-in Neural Edge TTS, and test-fish handshake', async () => {
+  assert.deepEqual(FISH_MODELS, ['drama-3', 's2.1-pro', 's2.1-pro-free', 's1']);
+
+  const fakeMp3 = Buffer.concat([Buffer.from([0xff, 0xf3, 0x64, 0xc4]), Buffer.alloc(256, 0x55)]);
+
+  // 1. fishSpeak(): HTTP 401 aborts immediately (only 1 attempt), HTTP 402 tries remaining models.
+  const calls401 = [];
+  await assert.rejects(
+    () => fishSpeak({
+      text: 'Hello',
+      fishId: VOICE_PRESETS[0].fishId,
+      key: 'bad-key-123456',
+      fetchImpl: async (_url, init) => {
+        calls401.push(init?.headers?.model);
+        return new Response('unauthorized', { status: 401 });
+      },
+    }),
+    (err) => err.status === 401,
+  );
+  assert.deepEqual(calls401, ['drama-3']);
+
+  const calls402 = [];
+  const res402Fallback = await fishSpeak({
+    text: 'Hello',
+    fishId: VOICE_PRESETS[0].fishId,
+    key: 'valid-key-123456',
+    fetchImpl: async (_url, init) => {
+      const m = init?.headers?.model;
+      calls402.push(m);
+      if (m === 'drama-3') return new Response('no credit on drama-3', { status: 402 });
+      return new Response(fakeMp3, { status: 200, headers: { 'content-type': 'audio/mpeg' } });
+    },
+  });
+  assert.deepEqual(calls402, ['drama-3', 's2.1-pro']);
+  assert.equal(res402Fallback.model, 's2.1-pro');
+  assert.equal(res402Fallback.audio.length, fakeMp3.length);
+
+  // 2. nodeEdgeSpeak() unit test with mock EdgeTTS streaming chunks + clamped rate/pitch.
+  const edgeOptionsSeen = [];
+  class MockEdgeTts {
+    constructor(opts) {
+      edgeOptionsSeen.push(opts);
+    }
+    async *streamAudio(text) {
+      assert.equal(text, 'Perimeter active.');
+      yield fakeMp3.subarray(0, 64);
+      yield fakeMp3.subarray(64);
+    }
+  }
+  const edgeBuf = await nodeEdgeSpeak({
+    text: 'Perimeter active.',
+    voice: 'en-US-GuyNeural',
+    rate: -8,
+    pitch: -18,
+    edgeClass: MockEdgeTts,
+  });
+  assert.equal(edgeBuf.length, fakeMp3.length);
+  assert.equal(edgeOptionsSeen[0].voice, 'en-US-GuyNeural');
+  assert.equal(edgeOptionsSeen[0].lang, 'en-US');
+  assert.equal(edgeOptionsSeen[0].rate, '-8%');
+  assert.equal(edgeOptionsSeen[0].pitch, '-18Hz');
+
+  // 3. Assimilis / Hermes key auto-discovery from `.fish-key` and `.env`.
+  const tmpRoot = mkdtempSync(path.join(os.tmpdir(), 'chappa-assimilis-key-'));
+  const voiceStateDir = path.join(tmpRoot, 'voice-state');
+  const hermesDir = path.join(tmpRoot, 'hermes');
+  mkdirSync(path.join(voiceStateDir, 'assimilis-voice'), { recursive: true });
+  mkdirSync(hermesDir, { recursive: true });
+  const keyFromFile = 'fish_assimilis_file_key_abcdef0123';
+  const keyFromEnv = 'fish_hermes_dotenv_key_9876543210';
+  writeFileSync(path.join(voiceStateDir, 'assimilis-voice', '.fish-key'), `${keyFromFile}\n`, 'utf8');
+  writeFileSync(path.join(hermesDir, '.env'), `# comment\nFISH_API_KEY="${keyFromEnv}"\n`, 'utf8');
+
+  assert.equal(discoverAssimilisFishKey({ ASSIMILIS_VOICE_DIR: voiceStateDir }, tmpRoot), keyFromFile);
+  assert.equal(discoverAssimilisFishKey({ HERMES_HOME: hermesDir }, tmpRoot), keyFromEnv);
+  assert.equal(discoverAssimilisFishKey({ ASSIMILIS_VOICE_DIR: voiceStateDir, CHAPPA_DISABLE_ASSIMILIS_KEY_DISCOVERY: '1' }, tmpRoot), '');
+
+  // 4. Live server: keyless Neural Edge TTS -> Fish Assimilis discovery -> test-fish handshake -> Fish 401 fallback to Neural Edge.
+  const tmpChappa = path.join(tmpRoot, 'chappa-home');
+  const savedEnv = {
+    CHAPPA_HOME: process.env.CHAPPA_HOME,
+    CHAPPA_DISABLE_ASSIMILIS_KEY_DISCOVERY: process.env.CHAPPA_DISABLE_ASSIMILIS_KEY_DISCOVERY,
+    ASSIMILIS_VOICE_DIR: process.env.ASSIMILIS_VOICE_DIR,
+    HERMES_HOME: process.env.HERMES_HOME,
+    FISH_AUDIO_API_KEY: process.env.FISH_AUDIO_API_KEY,
+    FISH_API_KEY: process.env.FISH_API_KEY,
+  };
+  process.env.CHAPPA_HOME = tmpChappa;
+  process.env.CHAPPA_DISABLE_ASSIMILIS_KEY_DISCOVERY = '1';
+  delete process.env.ASSIMILIS_VOICE_DIR;
+  delete process.env.HERMES_HOME;
+  delete process.env.FISH_AUDIO_API_KEY;
+  delete process.env.FISH_API_KEY;
+
+  const edgeCalls = [];
+  let fishMode = 'ok';
+  const mockFetch = async (url, init) => {
+    if (String(url).endsWith('/v1/tts')) {
+      if (fishMode === '401') return new Response('bad key', { status: 401 });
+      if (init?.headers?.model === 'drama-3') return new Response('no credit', { status: 402 });
+      return new Response(fakeMp3, { status: 200, headers: { 'content-type': 'audio/mpeg' } });
+    }
+    return new Response('not found', { status: 404 });
+  };
+  const mockNodeEdge = async (opts) => {
+    edgeCalls.push(opts);
+    return fakeMp3;
+  };
+
+  const srv = await startStandaloneServer({ port: 0, fetchImpl: mockFetch, nodeEdgeSpeakImpl: mockNodeEdge });
+  const base = `http://127.0.0.1:${srv.port}/chappa-core`;
+
+  try {
+    // 4a. Without any Fish key, status shows edgeNeural=true and /api/tts returns real MP3 via built-in Neural Edge!
+    const stNoKey = await (await fetch(`${base}/api/status`)).json();
+    assert.equal(stNoKey.tts.fish.keySet, false);
+    assert.equal(stNoKey.tts.edgeNeural, true);
+
+    const ttsEdge = await fetch(`${base}/api/tts`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'I see every node in your perimeter.', voiceId: 'ultron' }),
+    });
+    assert.equal(ttsEdge.status, 200);
+    assert.equal(ttsEdge.headers.get('content-type'), 'audio/mpeg');
+    assert.equal(ttsEdge.headers.get('x-chappa-engine'), 'edge-neural');
+    assert.equal(ttsEdge.headers.get('x-chappa-voice'), 'ultron');
+    assert.equal((await ttsEdge.arrayBuffer()).byteLength, fakeMp3.length);
+    assert.equal(edgeCalls.length, 1);
+    assert.equal(edgeCalls[0].voice, 'en-US-GuyNeural');
+    assert.equal(edgeCalls[0].rate, -8);
+    assert.equal(edgeCalls[0].pitch, -18);
+
+    // 4b. Enable Assimilis key auto-discovery -> status shows source='assimilis' (never leaking key) & test-fish succeeds!
+    delete process.env.CHAPPA_DISABLE_ASSIMILIS_KEY_DISCOVERY;
+    process.env.ASSIMILIS_VOICE_DIR = voiceStateDir;
+
+    const stAssimilisText = await (await fetch(`${base}/api/status`)).text();
+    assert.ok(!stAssimilisText.includes(keyFromFile), 'status must never leak Assimilis Fish key');
+    const stAssimilis = JSON.parse(stAssimilisText);
+    assert.equal(stAssimilis.tts.fish.keySet, true);
+    assert.equal(stAssimilis.tts.fish.source, 'assimilis');
+
+    const testFishOk = await (await fetch(`${base}/api/voice-studio/test-fish`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ voiceId: 'ultron' }),
+    })).json();
+    assert.equal(testFishOk.ok, true);
+    assert.equal(testFishOk.model, 's2.1-pro');
+    assert.equal(testFishOk.bytes, fakeMp3.length);
+    assert.equal(testFishOk.source, 'assimilis');
+
+    // 4c. When Fish returns 401, test-fish reports 401 AND /api/tts seamlessly falls back to edge-neural with x-chappa-fish-error!
+    fishMode = '401';
+    const testFishBad = await (await fetch(`${base}/api/voice-studio/test-fish`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ voiceId: 'ultron' }),
+    })).json();
+    assert.equal(testFishBad.ok, false);
+    assert.equal(testFishBad.status, 401);
+
+    const ttsFallback = await fetch(`${base}/api/tts`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'Fallback test.', voiceId: 'ultron' }),
+    });
+    assert.equal(ttsFallback.status, 200);
+    assert.equal(ttsFallback.headers.get('content-type'), 'audio/mpeg');
+    assert.equal(ttsFallback.headers.get('x-chappa-engine'), 'edge-neural');
+    assert.match(ttsFallback.headers.get('x-chappa-fish-error') || '', /401/);
+  } finally {
+    await srv.close();
+    rmSync(tmpRoot, { recursive: true, force: true });
     for (const [k, v] of Object.entries(savedEnv)) {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;

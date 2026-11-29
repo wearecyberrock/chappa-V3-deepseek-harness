@@ -925,16 +925,30 @@
     if (!listening) setMaskState('idle');
   }
   function voiceById(id) {
-    return S.voices.find((v) => v.id === id) || S.voices[0] || { id: 'ultron', name: 'Ultron', browser: { pitch: 0.45, rate: 0.92, lang: 'en-US' } };
+    return S.voices.find((v) => v.id === id) || S.voices[0] || {
+      id: 'ultron',
+      name: 'Ultron',
+      browser: { pitch: 0.62, rate: 0.86, lang: 'en-US', prefer: ['Guy', 'Andrew', 'Christopher', 'Natural', 'Online', 'Neural'] },
+    };
   }
 
-  async function speak(text, voiceId) {
+  function describeEngine(engine) {
+    if (!engine) return 'Tuned browser voice';
+    if (engine.startsWith('fish:')) return `Fish Audio (${engine.slice(5)})`;
+    if (engine === 'edge-neural') return 'Built-in Neural Edge (keyless)';
+    if (engine === 'edge-tts') return 'edge-tts CLI (keyless)';
+    return 'Tuned browser voice';
+  }
+
+  async function speak(text, voiceId, opts) {
     const clean = String(text || '').trim();
     if (!clean) return;
     stopSpeaking();
     speaking = true;
     setMaskState('speaking');
     const vid = voiceId || S.settings.voiceId;
+    const vObj = voiceById(vid);
+    const announce = Boolean(opts && opts.announceEngine);
     try {
       const r = await api('/api/tts', {
         method: 'POST',
@@ -944,13 +958,31 @@
       if (!speaking) return;
       const ct = r.headers.get('content-type') || '';
       if (r.ok && ct.startsWith('audio/')) {
+        const engine = r.headers.get('x-chappa-engine') || 'server';
+        const fishErr = r.headers.get('x-chappa-fish-error') || '';
+        S.lastTtsEngine = engine;
+        S.lastFishError = fishErr;
+        if (announce) {
+          const detail = fishErr
+            ? `${describeEngine(engine)} · Fish fallback: ${fishErr}`
+            : describeEngine(engine);
+          showBubble(`${vObj.name || vid}`, detail);
+          if (ui.studio && ui.studio.dataset.open === 'true') renderStudio();
+        }
         await playBlob(await r.blob());
         return;
       }
       const info = await r.json().catch(() => ({}));
-      await speakBrowser(info.text || clean, (info.voice && info.voice.browser) || voiceById(vid).browser);
+      S.lastTtsEngine = 'browser';
+      S.lastFishError = info.reason || '';
+      if (announce) {
+        showBubble(`${vObj.name || vid}`, `Tuned browser voice${info.reason ? ` · ${info.reason}` : ''}`);
+        if (ui.studio && ui.studio.dataset.open === 'true') renderStudio();
+      }
+      await speakBrowser(info.text || clean, (info.voice && info.voice.browser) || vObj.browser);
     } catch {
-      if (speaking) await speakBrowser(clean, voiceById(vid).browser);
+      S.lastTtsEngine = 'browser';
+      if (speaking) await speakBrowser(clean, vObj.browser);
     } finally {
       speaking = false;
       setMaskLevel(0);
@@ -1006,16 +1038,67 @@
     });
   }
 
-  function speakBrowser(text, hint) {
+  function loadBrowserVoices() {
+    if (!window.speechSynthesis) return Promise.resolve([]);
+    const now = speechSynthesis.getVoices();
+    if (now && now.length) return Promise.resolve(now);
     return new Promise((resolve) => {
-      if (!window.speechSynthesis) { resolve(); return; }
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        try { speechSynthesis.removeEventListener('voiceschanged', finish); } catch { /* ignore */ }
+        resolve(speechSynthesis.getVoices() || []);
+      };
+      try { speechSynthesis.addEventListener('voiceschanged', finish, { once: true }); } catch { /* ignore */ }
+      setTimeout(finish, 300);
+    });
+  }
+
+  function pickBrowserVoice(voices, hint) {
+    if (!voices || !voices.length) return null;
+    const h = hint || {};
+    const targetLang = String(h.lang || 'en-US').toLowerCase();
+    const prefer = Array.isArray(h.prefer) ? h.prefer : ['Guy', 'Ryan', 'Andrew', 'Christopher', 'George', 'Natural', 'Online', 'Neural'];
+    let best = null;
+    let bestScore = -999;
+    for (const v of voices) {
+      const lang = String(v.lang || '').toLowerCase();
+      if (!lang.startsWith('en') && !lang.startsWith(targetLang.slice(0, 2))) continue;
+      const name = String(v.name || '');
+      let score = 0;
+      if (lang === targetLang) score += 22;
+      else if (lang.startsWith(targetLang.slice(0, 5))) score += 18;
+      else if (lang.startsWith('en')) score += 6;
+      if (/natural|neural|online/i.test(name)) score += 35;
+      for (let i = 0; i < prefer.length; i++) {
+        if (name.toLowerCase().includes(String(prefer[i]).toLowerCase())) {
+          score += Math.max(12, 65 - i * 4);
+          break;
+        }
+      }
+      if (/\b(david|zira)\b/i.test(name) && !/natural|online|neural/i.test(name)) score -= 18;
+      if (score > bestScore) {
+        bestScore = score;
+        best = v;
+      }
+    }
+    return best || voices.find((v) => /^en/i.test(v.lang)) || voices[0];
+  }
+
+  async function speakBrowser(text, hint) {
+    if (!window.speechSynthesis) return;
+    const list = await loadBrowserVoices();
+    if (!speaking) return;
+    return new Promise((resolve) => {
       const u = new SpeechSynthesisUtterance(text.slice(0, 1200));
       const h = hint || {};
-      u.pitch = h.pitch == null ? 0.9 : h.pitch;
-      u.rate = (h.rate == null ? 1 : h.rate) * (S.settings.speed || 1);
+      const basePitch = h.pitch == null ? 0.85 : Number(h.pitch);
+      const baseRate = h.rate == null ? 0.94 : Number(h.rate);
+      u.pitch = Math.min(1.5, Math.max(0.4, basePitch));
+      u.rate = Math.min(1.8, Math.max(0.55, baseRate * (S.settings.speed || 1)));
       if (h.lang) u.lang = h.lang;
-      const list = speechSynthesis.getVoices();
-      const pick = list.find((v) => h.lang && v.lang.startsWith(h.lang.slice(0, 5))) || list.find((v) => /^en/i.test(v.lang));
+      const pick = pickBrowserVoice(list, h);
       if (pick) u.voice = pick;
       let t = 0;
       playTimer = setInterval(() => {
@@ -2681,7 +2764,7 @@
               <button class="cc-btn cc-preview" type="button" title="Preview" data-id="${esc(v.id)}">${ICON.play}</button>
               ${v.kind === 'custom' || v.kind === 'cloned' ? `<button class="cc-btn cc-del" type="button" title="Remove" data-id="${esc(v.id)}">${ICON.close}</button>` : ''}
             </div></div>`).join('')}
-          <p class="cc-note">Fish Audio: ${keyState(fish.keySet, fish.source)} · edge-tts: ${st.tts && st.tts.edgeTts ? '<span class="cc-ok">found</span>' : '<span class="cc-no">not installed</span>'} · browser voice ready</p>
+          <p class="cc-note">Fish Audio: ${keyState(fish.keySet, fish.source)} · Neural Edge (keyless): ${st.tts && st.tts.edgeNeural ? '<span class="cc-ok">built-in</span>' : (st.tts && st.tts.edgeTts ? '<span class="cc-ok">CLI ready</span>' : '<span class="cc-no">not installed</span>')} · tuned browser fallback${S.lastTtsEngine ? `<br>Last spoken via: <strong>${esc(describeEngine(S.lastTtsEngine))}</strong>${S.lastFishError ? ` (${esc(S.lastFishError)})` : ''}` : ''}</p>
         </div>
         <div class="cc-sec"><h3>Add a Fish Audio voice</h3>
           <div class="cc-row"><input class="cc-field cc-add-name" placeholder="Name (e.g. Vision)" maxlength="40"></div>
@@ -2708,8 +2791,8 @@
           ${[['fish', 'Fish Audio API key', fish.keySet, fish.source], ['groq', 'Groq API key', stt.groq], ['openai', 'OpenAI API key', stt.openai], ['whisperUrl', 'Local Whisper URL', stt.local]].map(([k, l, set, src]) => `
             <div class="cc-row"><label style="flex:none;width:100%">${esc(l)} · ${keyState(set, src)}</label></div>
             <div class="cc-row"><input class="cc-field cc-key" data-key="${k}" type="${k === 'whisperUrl' ? 'url' : 'password'}" autocomplete="off" placeholder="${k === 'whisperUrl' ? 'http://127.0.0.1:8000/v1' : 'paste to set'}">
-              <button class="cc-btn cc-key-save" data-key="${k}" type="button">Save</button>${set && src !== 'env' ? `<button class="cc-btn cc-key-clear" data-key="${k}" type="button">Clear</button>` : ''}</div>`).join('')}
-          <p class="cc-note">Saved to ${esc((S.status && S.status.configFile) || '~/.chappa/voice-config.json')} (0600).</p>
+              <button class="cc-btn cc-key-save" data-key="${k}" type="button">Save</button>${k === 'fish' && set ? '<button class="cc-btn cc-fish-test" type="button" title="Verify Fish Audio MP3 handshake">Test</button>' : ''}${set && src === 'config' ? `<button class="cc-btn cc-key-clear" data-key="${k}" type="button">Clear</button>` : ''}</div>`).join('')}
+          <p class="cc-note">Saved to ${esc((S.status && S.status.configFile) || '~/.chappa/voice-config.json')} (0600). Also auto-reads Assimilis / Hermes Fish keys if present.</p>
         </div>
         <div class="cc-sec"><h3>Look</h3>
           <div class="cc-row cc-dots">${themes.map(([k, c, l]) => `<button class="cc-dot" type="button" title="${l}" data-theme="${k}" aria-pressed="${S.settings.theme === k}" style="background:${c};color:${c}"></button>`).join('')}</div>
@@ -2736,7 +2819,7 @@
     qa('.cc-preview').forEach((b) => b.addEventListener('click', () => {
       getAudioCtx();
       const v = voiceById(b.dataset.id);
-      speak(v.id === 'jarvis' ? 'Good evening. Holographic telemetry and God\'s Eye View are online.' : v.id === 'ultron' ? 'I see every node in your perimeter. Shall we begin?' : `This is ${v.name}, ready when you are.`, v.id);
+      speak(v.id === 'jarvis' ? 'Good evening. Holographic telemetry and God\'s Eye View are online.' : v.id === 'ultron' ? 'I see every node in your perimeter. Shall we begin?' : `This is ${v.name}, ready when you are.`, v.id, { announceEngine: true });
     }));
     qa('.cc-del').forEach((b) => b.addEventListener('click', async () => {
       const r = await api(`/api/voice-studio/voices/${encodeURIComponent(b.dataset.id)}`, { method: 'DELETE' });
@@ -2785,6 +2868,23 @@
       input.value = '';
     }));
     qa('.cc-key-clear').forEach((b) => b.addEventListener('click', () => saveKey(b.dataset.key, '')));
+    const fishTestBtn = q('.cc-fish-test');
+    if (fishTestBtn) {
+      fishTestBtn.addEventListener('click', async () => {
+        showBubble('Fish Audio', 'Verifying MP3 handshake...');
+        const r = await api('/api/voice-studio/test-fish', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ voiceId: S.settings.voiceId }),
+        });
+        const j = await r.json().catch(() => ({}));
+        if (j.ok) {
+          showBubble('Fish Audio Verified', `${j.model} returned ${(j.bytes / 1024).toFixed(1)} KB MP3 in ${j.latencyMs} ms (${j.source})`);
+        } else {
+          showBubble('Fish Audio Check', j.error || `Handshake failed (${j.status || r.status})`);
+        }
+      });
+    }
     qa('[data-st-go]').forEach((b) => b.addEventListener('click', () => {
       openStudio(false);
       if (b.dataset.stGo === 'diagram') drawDiagram(SAMPLE_DIAGRAM, 'CHAPPA V3 · SYSTEM DIAGRAM');
@@ -2829,7 +2929,7 @@
   }
 
   window.ChappaCore = {
-    version: '3.0.2',
+    version: '3.0.3',
     base: BASE,
     createMask,
     speak,

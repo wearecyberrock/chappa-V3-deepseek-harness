@@ -22,14 +22,18 @@ import { BASE_PATH, createChappaCoreHandler } from './voice_core.mjs';
 export function startStandaloneServer(opts = {}) {
   const host = opts.host || process.env.CHAPPA_CORE_HOST || '127.0.0.1';
   const port = opts.port !== undefined ? Number(opts.port) : Number(process.env.CHAPPA_CORE_PORT || 17777);
-  const handle = createChappaCoreHandler({
+  const handlerOpts = {
     basePath: BASE_PATH,
     fetchImpl: opts.fetchImpl,
     dnsResolver: opts.dnsResolver,
     supervisor: opts.supervisor,
     terminals: opts.terminals,
     tlsProbe: opts.tlsProbe,
-  });
+  };
+  if (Object.hasOwn(opts, 'nodeEdgeSpeakImpl')) {
+    handlerOpts.nodeEdgeSpeakImpl = opts.nodeEdgeSpeakImpl;
+  }
+  const handle = createChappaCoreHandler(handlerOpts);
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(String(req.url || '/'), 'http://localhost');

@@ -5,16 +5,20 @@
  * DeepSeek Harness `webServer` under `/chappa-core`) and the standalone sidecar (`server.mjs`).
  *
  * Engines:
- *   - TTS: Fish Audio `/v1/tts` (Ultron, JARVIS, Roamie presets + custom/cloned voices), then the
- *     optional `edge-tts` CLI, then a `fallback: "browser"` answer so the page speaks with Web Speech.
+ *   - TTS: Fish Audio `/v1/tts` (`drama-3` -> `s2.1-pro` -> `s2.1-pro-free` -> `s1`; Ultron, JARVIS,
+ *     Roamie presets + custom/cloned voices), then built-in keyless Neural Edge TTS (`node-edge-tts`),
+ *     then the optional `edge-tts` CLI, then a `fallback: "browser"` answer so the page speaks with
+ *     Web Speech.
  *   - STT: Fish Audio `/v1/asr`, OpenAI Whisper, Groq Whisper, or any OpenAI-compatible local
  *     Whisper URL (faster-whisper-server, whisper.cpp server, LocalAI). The page can also use the
  *     browser's own SpeechRecognition without touching the server.
- *   - Voice Studio: custom Fish voice ids, Fish voice cloning (`POST /model`), preferences.
+ *   - Voice Studio: custom Fish voice ids, Fish voice cloning (`POST /model`), live Fish handshake
+ *     check, preferences.
  *
- * Secrets: keys come from env (`FISH_AUDIO_API_KEY`, `OPENAI_API_KEY`, `GROQ_API_KEY`) or from the
- * local config file (`$CHAPPA_HOME/voice-config.json`, default `~/.chappa`, written 0600). The API
- * never returns a key, only whether one is set.
+ * Secrets: keys come from env (`FISH_AUDIO_API_KEY`, `FISH_API_KEY`, `OPENAI_API_KEY`, `GROQ_API_KEY`),
+ * local config (`$CHAPPA_HOME/voice-config.json`, default `~/.chappa`, written 0600), or auto-discovered
+ * from an existing Assimilis V2 / Hermes install on the same machine. The API never returns a key,
+ * only whether one is set and where it came from.
  *
  * @module @chappa/core/voice_core
  */
@@ -22,6 +26,7 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,11 +52,12 @@ import { createTerminalManager } from './terminal_stream.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT_DIR = path.join(HERE, 'client');
+const localRequire = createRequire(import.meta.url);
 
 export const BASE_PATH = '/chappa-core';
 export const FISH_API = 'https://api.fish.audio';
-/** Fish TTS models, newest free tier first; on failure the next one is tried (as Assimilis does). */
-export const FISH_MODELS = ['s2.1-pro-free', 's2.1-pro', 's1'];
+/** Fish TTS models, matching Assimilis V2 (`drama-3` first for Ultron/JARVIS/Roamie, then fallbacks). */
+export const FISH_MODELS = ['drama-3', 's2.1-pro', 's2.1-pro-free', 's1'];
 const FISH_ID_RE = /^[A-Za-z0-9_-]{8,64}$/u;
 const EDGE_VOICE_RE = /^[a-z]{2,3}-[A-Za-z0-9]{2,8}(-[A-Za-z0-9]+)?-[A-Za-z]+Neural$/u;
 const MAX_TTS_CHARS = 3000;
@@ -70,8 +76,26 @@ export const VOICE_PRESETS = Object.freeze([
     edgeVoice: 'en-US-GuyNeural',
     edgeRate: -8,
     edgePitch: -18,
-    browser: { pitch: 0.45, rate: 0.92, lang: 'en-US' },
-    note: 'Deep, cold, commanding AI (Fish Audio public Ultron model).',
+    browser: Object.freeze({
+      pitch: 0.62,
+      rate: 0.86,
+      lang: 'en-US',
+      prefer: Object.freeze([
+        'Guy',
+        'Andrew',
+        'Christopher',
+        'Steffan',
+        'Eric',
+        'Roger',
+        'Mark',
+        'George',
+        'Google UK English Male',
+        'Natural',
+        'Online',
+        'Neural',
+      ]),
+    }),
+    note: 'Deep, cold, commanding AI (Fish Audio Ultron Drama-3 + built-in Neural Edge).',
   }),
   Object.freeze({
     id: 'jarvis',
@@ -80,7 +104,21 @@ export const VOICE_PRESETS = Object.freeze([
     edgeVoice: 'en-GB-RyanNeural',
     edgeRate: -6,
     edgePitch: -3,
-    browser: { pitch: 0.9, rate: 0.98, lang: 'en-GB' },
+    browser: Object.freeze({
+      pitch: 0.9,
+      rate: 0.94,
+      lang: 'en-GB',
+      prefer: Object.freeze([
+        'Ryan',
+        'George',
+        'Daniel',
+        'Arthur',
+        'Google UK English Male',
+        'Natural',
+        'Online',
+        'Neural',
+      ]),
+    }),
     note: 'Calm British AI butler (the Assimilis JARVIS voice).',
   }),
   Object.freeze({
@@ -90,7 +128,12 @@ export const VOICE_PRESETS = Object.freeze([
     edgeVoice: 'en-US-AndrewMultilingualNeural',
     edgeRate: 0,
     edgePitch: 0,
-    browser: { pitch: 1, rate: 1, lang: 'en-US' },
+    browser: Object.freeze({
+      pitch: 1,
+      rate: 1,
+      lang: 'en-US',
+      prefer: Object.freeze(['Andrew', 'Aria', 'Jenny', 'Guy', 'Natural', 'Online', 'Neural']),
+    }),
     note: 'The Assimilis Roamies companion voice.',
   }),
 ]);
@@ -189,10 +232,85 @@ export function sanitizeSettings(input) {
 }
 
 /**
- * Resolve a secret: environment first, then the local config.
+ * Parse a Fish Audio API key from a `.env` file (`FISH_AUDIO_API_KEY=...` or `FISH_API_KEY=...`).
+ * @param {string} filePath - Candidate `.env` file path.
+ * @returns {string} Trimmed key or empty string.
+ */
+function readFishKeyFromDotEnv(filePath) {
+  try {
+    if (!existsSync(filePath)) return '';
+    const lines = readFileSync(filePath, 'utf8').split(/\r?\n/u);
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('#')) continue;
+      const m = /^(?:export\s+)?(FISH_AUDIO_API_KEY|FISH_API_KEY)\s*=\s*(.*)$/u.exec(line);
+      if (!m) continue;
+      let val = m[2].trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1).trim();
+      } else {
+        val = val.replace(/\s+#.*$/u, '').trim();
+      }
+      if (val.length >= 8 && val.length <= 512) return val;
+    }
+  } catch {
+    // Unreadable or absent env file: keep searching other candidates.
+  }
+  return '';
+}
+
+/**
+ * Auto-discover an existing Fish Audio API key saved by Assimilis V2 or Hermes on the same machine
+ * so users who already configured Assimilis Voice do not have to paste their key twice.
+ * @param {NodeJS.ProcessEnv} [env] - Environment variables.
+ * @param {string} [home] - User home directory.
+ * @returns {string} Discovered key, or empty string if none exists.
+ */
+export function discoverAssimilisFishKey(env = process.env, home = os.homedir()) {
+  if (env.CHAPPA_DISABLE_ASSIMILIS_KEY_DISCOVERY === '1') return '';
+  const keyFiles = [];
+  const pushKeyDir = (dir) => {
+    if (!dir) return;
+    keyFiles.push(path.join(dir, 'assimilis-voice', '.fish-key'));
+    keyFiles.push(path.join(dir, '.fish-key'));
+  };
+  pushKeyDir(env.ASSIMILIS_VOICE_DIR);
+  pushKeyDir(env.HERMES_WEBUI_STATE_DIR);
+  if (home) {
+    keyFiles.push(path.join(home, '.hermes', 'webui', 'assimilis-voice', '.fish-key'));
+    keyFiles.push(path.join(home, 'Assimilis', 'assimilis-voice', '.fish-key'));
+    keyFiles.push(path.join(home, '.assimilis', 'assimilis-voice', '.fish-key'));
+  }
+  if (env.LOCALAPPDATA) keyFiles.push(path.join(env.LOCALAPPDATA, 'Assimilis', 'assimilis-voice', '.fish-key'));
+  if (env.APPDATA) keyFiles.push(path.join(env.APPDATA, 'Assimilis', 'assimilis-voice', '.fish-key'));
+
+  for (const kf of keyFiles) {
+    try {
+      if (!existsSync(kf)) continue;
+      const val = readFileSync(kf, 'utf8').split(/\r?\n/u)[0]?.trim() || '';
+      if (val.length >= 8 && val.length <= 512) return val;
+    } catch {
+      // Unreadable key file: keep searching.
+    }
+  }
+
+  const envFiles = [
+    env.HERMES_HOME ? path.join(env.HERMES_HOME, '.env') : '',
+    home ? path.join(home, '.hermes', '.env') : '',
+    home ? path.join(home, 'Assimilis', '.env') : '',
+  ].filter(Boolean);
+  for (const ef of envFiles) {
+    const val = readFishKeyFromDotEnv(ef);
+    if (val) return val;
+  }
+  return '';
+}
+
+/**
+ * Resolve a secret: environment first, then local Chappa config, then Assimilis/Hermes install (for Fish).
  * @param {'fish' | 'openai' | 'groq' | 'whisperUrl'} name - Key name.
  * @param {Record<string, string>} [keys] - Stored keys.
- * @returns {{ value: string, source: 'env' | 'config' | 'none' }}
+ * @returns {{ value: string, source: 'env' | 'config' | 'assimilis' | 'none' }}
  */
 export function resolveKey(name, keys = loadConfig().keys) {
   const envName = {
@@ -208,6 +326,10 @@ export function resolveKey(name, keys = loadConfig().keys) {
   }
   const stored = String(keys?.[name] || '').trim();
   if (stored) return { value: stored, source: 'config' };
+  if (name === 'fish') {
+    const assimilisKey = discoverAssimilisFishKey();
+    if (assimilisKey) return { value: assimilisKey, source: 'assimilis' };
+  }
   return { value: '', source: 'none' };
 }
 
@@ -276,6 +398,8 @@ class VoiceError extends Error {
 
 /**
  * Synthesize speech with Fish Audio, trying each model in {@link FISH_MODELS}.
+ * Aborts immediately on HTTP 401 (bad key); on HTTP 402 or 5xx, continues to remaining models in
+ * {@link FISH_MODELS} so cheaper/fallback tiers can still answer before failing.
  * @param {{ text: string, fishId: string, speed?: number, key: string, fetchImpl?: typeof fetch }} opts
  * @returns {Promise<{ audio: Buffer, model: string }>} MP3 bytes and the model that answered.
  */
@@ -309,8 +433,12 @@ export async function fishSpeak({ text, fishId, speed = 1, key, fetchImpl = fetc
         body,
         signal: AbortSignal.timeout(45_000),
       });
-      if (res.status === 401 || res.status === 402) {
-        throw new VoiceError(`Fish Audio rejected the request (${res.status}${res.status === 402 ? ': no credit' : ': bad key'})`, res.status === 401 ? 401 : 402);
+      if (res.status === 401) {
+        throw new VoiceError('Fish Audio rejected the request (401: bad key)', 401);
+      }
+      if (res.status === 402) {
+        lastError = new VoiceError(`Fish Audio ${model} rejected the request (402: no credit)`, 402);
+        continue;
       }
       if (!res.ok) {
         lastError = new VoiceError(`Fish Audio ${model} answered ${res.status}`, 502);
@@ -323,11 +451,70 @@ export async function fishSpeak({ text, fishId, speed = 1, key, fetchImpl = fetc
       }
       return { audio, model };
     } catch (err) {
-      if (err instanceof VoiceError && (err.status === 401 || err.status === 402)) throw err;
+      if (err instanceof VoiceError && err.status === 401) throw err;
       lastError = err;
     }
   }
   throw lastError instanceof VoiceError ? lastError : new VoiceError(`Fish Audio failed: ${lastError?.message || 'unknown error'}`, 502);
+}
+
+let cachedEdgeTtsClass;
+
+/**
+ * Lazy-load the MIT-licensed `node-edge-tts` package when installed alongside `@chappa/core`.
+ * @returns {any} The `EdgeTTS` constructor, or `null` if unavailable.
+ */
+function loadNodeEdgeTtsClass() {
+  if (cachedEdgeTtsClass !== undefined) return cachedEdgeTtsClass;
+  try {
+    const mod = localRequire('node-edge-tts');
+    cachedEdgeTtsClass = mod && typeof mod.EdgeTTS === 'function' ? mod.EdgeTTS : null;
+  } catch {
+    // Optional dependency not installed in this standalone checkout.
+    cachedEdgeTtsClass = null;
+  }
+  return cachedEdgeTtsClass;
+}
+
+/** @returns {boolean} True when built-in keyless Neural Edge TTS (`node-edge-tts`) is available. */
+export function detectNodeEdgeTts() {
+  return loadNodeEdgeTtsClass() !== null;
+}
+
+/**
+ * Synthesize 24 kHz neural MP3 speech directly in Node.js via MIT `node-edge-tts` (zero API key,
+ * zero Python/pip, zero temp files).
+ * @param {{ text: string, voice: string, rate?: number, pitch?: number, timeoutMs?: number, edgeClass?: any }} opts
+ * @returns {Promise<Buffer>} MP3 bytes.
+ */
+export async function nodeEdgeSpeak({ text, voice, rate = 0, pitch = 0, timeoutMs = 25_000, edgeClass } = {}) {
+  const EdgeTTS = edgeClass || loadNodeEdgeTtsClass();
+  if (!EdgeTTS) throw new VoiceError('Built-in neural Edge TTS module is not installed', 424);
+  const v = EDGE_VOICE_RE.test(voice) ? voice : 'en-US-GuyNeural';
+  const lang = v.split('-').slice(0, 2).join('-') || 'en-US';
+  const clampedRate = Math.max(-50, Math.min(100, Math.round(Number(rate) || 0)));
+  const clampedPitch = Math.max(-50, Math.min(50, Math.round(Number(pitch) || 0)));
+  const r = clampedRate === 0 ? 'default' : `${clampedRate > 0 ? '+' : ''}${clampedRate}%`;
+  const p = clampedPitch === 0 ? 'default' : `${clampedPitch > 0 ? '+' : ''}${clampedPitch}Hz`;
+  const proxy = String(process.env.HTTPS_PROXY || process.env.HTTP_PROXY || '').trim() || undefined;
+  const tts = new EdgeTTS({
+    voice: v,
+    lang,
+    outputFormat: 'audio-24khz-48kbitrate-mono-mp3',
+    rate: r,
+    pitch: p,
+    proxy,
+    timeout: timeoutMs,
+  });
+  const chunks = [];
+  for await (const chunk of tts.streamAudio(text)) {
+    if (Buffer.isBuffer(chunk)) chunks.push(chunk);
+  }
+  const audio = Buffer.concat(chunks);
+  if (audio.length <= 64) {
+    throw new VoiceError('Built-in neural Edge TTS returned no audio', 502);
+  }
+  return audio;
 }
 
 let edgeProbe = null;
@@ -548,12 +735,14 @@ export function readAsset(name) {
 
 /**
  * Public status: which engines can run, never any secret.
+ * @param {{ edgeNeuralAvailable?: boolean }} [opts]
  * @returns {Promise<Record<string, unknown>>}
  */
-export async function getStatus() {
+export async function getStatus(opts = {}) {
   const cfg = loadConfig();
   const fish = resolveKey('fish', cfg.keys);
   const edge = await detectEdgeTts();
+  const edgeNeural = typeof opts.edgeNeuralAvailable === 'boolean' ? opts.edgeNeuralAvailable : detectNodeEdgeTts();
   return {
     ok: true,
     name: '@chappa/core',
@@ -561,7 +750,8 @@ export async function getStatus() {
     voices: listVoices(cfg.voices),
     antigravity: getAntigravityStatus(),
     tts: {
-      fish: { keySet: fish.value !== '', source: fish.source },
+      fish: { keySet: fish.value !== '', source: fish.source, models: FISH_MODELS },
+      edgeNeural,
       edgeTts: Boolean(edge),
       browserFallback: true,
     },
@@ -577,9 +767,22 @@ export async function getStatus() {
   };
 }
 
+function headerSafe(str) {
+  return String(str || '')
+    .replace(/[\r\n\t]+/gu, ' ')
+    .replace(/[^\x20-\x7e]/gu, '')
+    .trim()
+    .slice(0, 180);
+}
+
 /**
  * Create the `/chappa-core/*` request handler.
- * @param {{ basePath?: string, canWrite?: (req: any, peer: any) => boolean, fetchImpl?: typeof fetch }} [opts]
+ * @param {{
+ *   basePath?: string,
+ *   canWrite?: (req: any, peer: any) => boolean,
+ *   fetchImpl?: typeof fetch,
+ *   nodeEdgeSpeakImpl?: typeof nodeEdgeSpeak | null,
+ * }} [opts]
  * @returns {(req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse, peer?: any) => Promise<boolean>}
  *   Resolves true when the request was handled.
  */
@@ -587,6 +790,8 @@ export function createChappaCoreHandler(opts = {}) {
   const base = opts.basePath || BASE_PATH;
   const canWrite = opts.canWrite || (() => true);
   const fetchImpl = opts.fetchImpl || fetch;
+  const hasExplicitNodeEdge = Object.hasOwn(opts, 'nodeEdgeSpeakImpl');
+  const nodeEdgeRunner = hasExplicitNodeEdge ? opts.nodeEdgeSpeakImpl : (detectNodeEdgeTts() ? nodeEdgeSpeak : null);
   const supervisor = opts.supervisor || createRuntimeSupervisor({ fetchImpl });
   const terminals = opts.terminals || createTerminalManager();
 
@@ -639,7 +844,7 @@ export function createChappaCoreHandler(opts = {}) {
         return true;
       }
       if (method === 'GET' && sub === '/api/status') {
-        const st = await getStatus();
+        const st = await getStatus({ edgeNeuralAvailable: Boolean(nodeEdgeRunner) });
         st.version = CHAPPA_V3_VERSION;
         st.platform = process.platform;
         sendJson(res, 200, st);
@@ -678,7 +883,50 @@ export function createChappaCoreHandler(opts = {}) {
           else cfg.keys[name] = v;
         }
         saveConfig(cfg);
-        sendJson(res, 200, { ok: true, status: await getStatus() });
+        sendJson(res, 200, { ok: true, status: await getStatus({ edgeNeuralAvailable: Boolean(nodeEdgeRunner) }) });
+        return true;
+      }
+      if (sub === '/api/voice-studio/test-fish' && method === 'POST') {
+        const body = await readJson(req);
+        const cfg = loadConfig();
+        const resolved = resolveKey('fish', cfg.keys);
+        const voice = findVoice(String(body.voiceId || cfg.settings.voiceId), cfg.voices);
+        if (!resolved.value) {
+          sendJson(res, 200, {
+            ok: false,
+            status: 424,
+            source: 'none',
+            voiceId: voice.id,
+            error: 'No Fish Audio API key set yet. Built-in keyless Neural Edge TTS handles speech until you add a Fish key.',
+          });
+          return true;
+        }
+        const t0 = Date.now();
+        try {
+          const { audio, model } = await fishSpeak({
+            text: 'Ultron voice link verified.',
+            fishId: voice.fishId,
+            speed: Number(cfg.settings.speed || 1),
+            key: resolved.value,
+            fetchImpl,
+          });
+          sendJson(res, 200, {
+            ok: true,
+            model,
+            bytes: audio.length,
+            latencyMs: Date.now() - t0,
+            voiceId: voice.id,
+            source: resolved.source,
+          });
+        } catch (err) {
+          sendJson(res, 200, {
+            ok: false,
+            status: err instanceof VoiceError ? err.status : 502,
+            source: resolved.source,
+            voiceId: voice.id,
+            error: err.message || 'Fish Audio test failed',
+          });
+        }
         return true;
       }
       if (sub === '/api/tts' && method === 'POST') {
@@ -704,14 +952,36 @@ export function createChappaCoreHandler(opts = {}) {
             fishError = err.message;
           }
         }
+        const edgeRate = (voice.edgeRate || 0) + Math.round((speed - 1) * 100);
+        const edgePitch = voice.edgePitch || 0;
+        if (nodeEdgeRunner) {
+          try {
+            const audio = await nodeEdgeRunner({
+              text,
+              voice: voice.edgeVoice,
+              rate: edgeRate,
+              pitch: edgePitch,
+            });
+            res.statusCode = 200;
+            res.setHeader('content-type', 'audio/mpeg');
+            res.setHeader('cache-control', 'no-store');
+            res.setHeader('x-chappa-engine', 'edge-neural');
+            res.setHeader('x-chappa-voice', voice.id);
+            if (fishError) res.setHeader('x-chappa-fish-error', headerSafe(fishError));
+            res.end(audio);
+            return true;
+          } catch (err) {
+            fishError = fishError || err.message;
+          }
+        }
         const edge = await detectEdgeTts();
         if (edge) {
           try {
             const audio = await edgeSpeak({
               text,
               voice: voice.edgeVoice,
-              rate: (voice.edgeRate || 0) + Math.round((speed - 1) * 100),
-              pitch: voice.edgePitch || 0,
+              rate: edgeRate,
+              pitch: edgePitch,
               bin: edge,
             });
             res.statusCode = 200;
@@ -719,6 +989,7 @@ export function createChappaCoreHandler(opts = {}) {
             res.setHeader('cache-control', 'no-store');
             res.setHeader('x-chappa-engine', 'edge-tts');
             res.setHeader('x-chappa-voice', voice.id);
+            if (fishError) res.setHeader('x-chappa-fish-error', headerSafe(fishError));
             res.end(audio);
             return true;
           } catch (err) {
@@ -730,7 +1001,7 @@ export function createChappaCoreHandler(opts = {}) {
           fallback: 'browser',
           voice: { id: voice.id, name: voice.name, browser: voice.browser },
           text,
-          reason: fishError || (fishKey ? 'No server voice answered' : 'No FISH_AUDIO_API_KEY set yet; using the browser voice'),
+          reason: fishError || (fishKey ? 'No server voice answered' : 'No FISH_AUDIO_API_KEY set yet; using the tuned browser voice'),
         });
         return true;
       }
