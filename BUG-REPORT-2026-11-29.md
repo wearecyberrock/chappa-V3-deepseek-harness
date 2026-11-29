@@ -6,6 +6,27 @@
 **Plugin under test:** `@chappa/core` v3 (files dated 2026-11-29 01:32, auto-updated mid-session)
 **User config:** `C:\Users\shaki\.chappa\voice-config.json`
 
+## Fix status
+
+| Bug | Status | Commit |
+|---|---|---|
+| BUG-2 — Ultron mapped to the wrong Fish model | **FIXED** — Ultron preset now uses `06cfdb…` | `e2ca9b3` |
+| BUG-4 (B) — HUD overlay covered every popup | **FIXED** — overlay `z-index` 2147483000 → 60 | `0687151` |
+| BUG-6 — missing `edge-tts` cached for process lifetime | **FIXED** — 60s re-probe TTL | `e2ca9b3` |
+| BUG-1 — no Fish API key configured | OPEN (configuration, not code) | — |
+| BUG-3 — TTS failures return HTTP 200 silently | OPEN | — |
+| BUG-4 (A) — permission trigger disabled while locked | OPEN (needs the chevron-rotates test) | — |
+| BUG-5 — procedural core mask quality | OPEN | — |
+| BUG-8 — silent Ollama install (no progress/log) | OPEN | — |
+| BUG-7 — long MCP tool calls time out | OPEN (harness-side, not this repo) | — |
+
+**Verification limits.** These edits were syntax-checked with `node --check` and reviewed by hand.
+The monorepo test suite was **not** run: this machine has no `node_modules` for the workspace and
+no spare disk to install them. Anyone touching these files should run `pnpm test` before release.
+
+**Not deployed.** These commits change source only. The running install under
+`C:\Program Files\Chappa V3` still carries the old preset mapping and the old `z-index`; the fixes
+reach users on the next build/release, not by pulling `master`.
 ## Where the code lives (repo)
 
 The installed app is built from this repository. Every path below exists here, and
