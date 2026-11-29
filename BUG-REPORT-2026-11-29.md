@@ -218,6 +218,35 @@ output to a file the agent can read.
 
 ---
 
+## BUG-8 (P1) — One-click Ollama install gives no progress, no log, no exit record
+
+**Symptom.** The 1-click local-model setup installs Ollama, but the user cannot tell whether it
+is working or hung. Observed 2026-11-29: a ~1.95 GB install ran for more than 10 minutes with
+no entry in the HUD log and no progress indication anywhere.
+
+**Evidence (observed live).**
+- Process chain spawned by the app: `node.exe` (DSH server) →
+  `winget.exe install -e --id Ollama.Ollama --accept-package-agreements --accept-source-agreements --silent`
+  → `OllamaSetup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART` → `OllamaSetup.tmp`.
+- Payload size from the setup command line `/SL5` field: `1,952,669,731` bytes.
+- Install dir `%LOCALAPPDATA%\Programs\Ollama` grew 225 MB → 1,318 MB while the installer burned
+  CPU continuously — genuinely working while appearing frozen.
+- `~/.chappa/logs/desktop-host.log` had **no line** for the install (last write 12:35 PM;
+  the install began 2:53 PM).
+
+**Location.** `plugins/chappa-core/local_llm.mjs`
+- `installOllamaOneClick()` line 649; winget spawn at lines 662-664.
+- `ollamaInstallState` (line 602) does carry status strings ("Starting Ollama installer...",
+  "Installing Ollama via winget..."), so state exists in memory — but it is coarse, carries no
+  progress fraction, is never written to the HUD log, and the exit code is only reflected in an
+  error string when the install fails (line 704).
+
+**Fix direction.** Stream installer stdout/stderr into the HUD log; emit periodic progress
+(downloaded bytes from the `WinGet` cache dir, or elapsed time against the known payload size);
+record start time, exit code and duration per install; expose a cancel. At minimum log one line
+on start and one on finish — a silent multi-GB install is otherwise indistinguishable from a hang.
+
+**Related.** Same class of defect as BUG-3: the app does real work and tells the user nothing.
 ## Appendix A — Changes already made in this session
 
 | Change | Where | Reversible |
