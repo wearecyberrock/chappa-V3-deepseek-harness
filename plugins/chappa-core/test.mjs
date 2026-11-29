@@ -199,7 +199,10 @@ test('Cordis apply() registers index-inject, webServer prefix route, Antigravity
 test('voice presets, speakableText stripping, sanitizeSettings, and STT selection', () => {
   const ids = VOICE_PRESETS.map((p) => p.id);
   assert.deepEqual(ids, ['ultron', 'jarvis', 'roamie']);
-  assert.equal(VOICE_PRESETS[0].fishId, 'a0739d5765be4143a15dc37f91f19163');
+  // Ultron ships the 06cfdb Fish model (the voice the product owner identifies as Ultron).
+  // JARVIS still carries that same id — it has no verified distinct model yet, see the TODO in
+  // voice_core.mjs — so both presets intentionally resolve to one voice for now.
+  assert.equal(VOICE_PRESETS[0].fishId, '06cfdb3653a4496983d6ad77f98cc184');
   assert.equal(VOICE_PRESETS[1].fishId, '06cfdb3653a4496983d6ad77f98cc184');
 
   const cleaned = speakableText('## Alert\nCheck [docs](https://example.com) and ```js\nconsole.log(1)\n``` now!');
