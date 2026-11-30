@@ -370,6 +370,12 @@ jobs:
             your `~/.dsh` DeepSeek sessions and accounts and your `~/.chappa` settings and keys are kept.
             Installed Chappa V3 apps also find this release by themselves (**Chappa V3 → Check for Updates…**).
 
+            ### In 3.0.6
+            - **A new Core:** the hacker mask in Chappa V2's style (floating crimson `1`/`0` digits with white-hot
+              highlights) on a mask sculpted to the real shape: square forehead, big almond eyes, arched brows, the
+              curled moustache over the wide smile, the pointed goatee. The digits swirl in and assemble the mask,
+              flip while it thinks, and fill its eyes while it speaks.
+
             ### In 3.0.5
             - **One model switch that works:** DeepSeek, **Local AI** (Ollama / abliterated models) and **Antigravity**
               all appear in the chat bar's model picker. Local AI was missing from the picker and could not answer;

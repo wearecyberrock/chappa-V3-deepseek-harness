@@ -2007,13 +2007,18 @@
         if (window.ChappaParticleCore && typeof window.ChappaParticleCore.mount === 'function') {
           const pal = S.settings.corePalette || 'crimson';
           const pc = window.ChappaParticleCore.mount(ui.stageMaskCanvas, { palette: pal });
+          const engineLabel = document.querySelector('.cc-kpi-engine');
+          if (engineLabel) {
+            const n = pc.maskCount || pc.pointCount;
+            engineLabel.textContent = `BINARY 0/1 MASK ENGINE · ${n >= 1000 ? `${(n / 1000).toFixed(1)}K` : n} ${pc.mode === 'webgl2' ? 'GPU' : 'CPU'}`;
+          }
           let curSt = 'idle';
           stageMask = {
             setState(st) { curSt = String(st || 'idle'); pc.setState(curSt); },
             getState: () => curSt,
             setLevel(lvl) { pc.setAudioLevel(lvl); },
             setIntensity() {},
-            setPaused() {},
+            setPaused(p) { if (typeof pc.setPaused === 'function') pc.setPaused(p); },
             setPalette(p) { pc.setPalette(p); },
             refreshTheme() { pc.setPalette(S.settings.corePalette || 'crimson'); },
             loadObj(txt) { return pc.loadObj(txt); },
@@ -2140,7 +2145,7 @@
             <div class="cc-kpi"><span class="cc-kpi-k">FULL GOD'S EYE 3D</span><b class="cc-kpi-gods live">CESIUM 3D · READY</b></div>
             <div class="cc-kpi"><span class="cc-kpi-k">HOLOGRAM STAGE</span><b class="cc-kpi-holo">0 ACTIVE POPUPS</b></div>
             <div class="cc-kpi">
-              <span class="cc-kpi-k">BINARY 0/1 MASK ENGINE · 26K GPU</span>
+              <span class="cc-kpi-k cc-kpi-engine">BINARY 0/1 MASK ENGINE · GPU</span>
               <div class="cc-state-dots">
                 <button type="button" class="cc-sdot active" data-st="idle">IDLE</button>
                 <button type="button" class="cc-sdot" data-st="thinking">THINK</button>
@@ -3124,7 +3129,7 @@
   }
 
   window.ChappaCore = {
-    version: '3.0.5',
+    version: '3.0.6',
     base: BASE,
     createMask,
     speak,
