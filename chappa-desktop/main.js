@@ -81,19 +81,22 @@ function checkForUpdates(manual = false) {
           if (!Array.isArray(list) || !list.length) {
             throw new Error("No releases published yet");
           }
-          const newest =
-            list.find(
-              (r) =>
-                !r.draft &&
-                Array.isArray(r.assets) &&
-                r.assets.some((a) =>
-                  String(a.name || "").toLowerCase().endsWith(".exe")
-                )
-            ) || list.find((r) => !r.draft);
-          if (!newest) return;
-          const exeAsset = (newest.assets || []).find((a) =>
-            String(a.name || "").toLowerCase().endsWith(".exe")
+          // Only Chappa's own installer counts: this repository may also publish DeepSeek Harness releases.
+          const isChappaSetup = (a) => /^chappa-v3-setup-.*\.exe$/i.test(String(a.name || ""));
+          const newest = list.find(
+            (r) => !r.draft && Array.isArray(r.assets) && r.assets.some(isChappaSetup)
           );
+          if (!newest) {
+            if (manual) {
+              dialog.showMessageBox(mainWindow || undefined, {
+                type: "info",
+                title: "Chappa V3",
+                message: "No Chappa V3 installer has been published yet.",
+              });
+            }
+            return;
+          }
+          const exeAsset = (newest.assets || []).find(isChappaSetup);
 
           if (isNewerVersion(newest.tag_name, currentVersion)) {
             dialog
@@ -214,6 +217,35 @@ function syncChappaSkills(pluginsDir) {
   }
 }
 
+/**
+ * Tell other agents how to run this Chappa: `plugins/chappa-core/agent_mcp.mjs` (the `chappa-agent` MCP server that
+ * Claude Code, Codex or Assimilis add) reads `~/.chappa/chappa-runtime.json` to start `dsh headless` with every Chappa
+ * plugin. Their runs use a copy of the overlay that does not auto-start God's Eye and Vigil (the desktop app owns those).
+ * @param {{ nodeBin: string, dshBin: string, dshDir: string, pluginsDir: string }} paths - Resolved app paths.
+ * @param {string} overlayYaml - The desktop overlay.
+ */
+function writeChappaRuntimeFile(paths, overlayYaml) {
+  try {
+    const agentOverlay = path.join(chappaHome(), "chappa-v3-agent-overlay.yml");
+    fs.writeFileSync(agentOverlay, overlayYaml.replace(/autoStart(Web)?: true/g, "autoStart$1: false"), { encoding: "utf8", mode: 0o600 });
+    const env = buildHostEnv(paths);
+    const keep = ["CHAPPA_HOME", "DSH_HOME", "CHAPPA_PLUGINS_DIR", "CHAPPA_HACKINGTOOL_CATALOG", "GODSEYE_DIR", "GODSEYE_PORT",
+      "VIGIL_APP_DIR", "VIGIL_PORT", "CHAPPA_GODSEYE_PORT", "CHAPPA_VIGIL_PORT"];
+    const runtime = {
+      nodeBin: paths.nodeBin,
+      dshBin: paths.dshBin,
+      dshDir: paths.dshDir,
+      overlay: agentOverlay,
+      agentMcp: path.join(paths.dshDir, "node_modules", "@chappa", "core", "agent_mcp.mjs"),
+      env: Object.fromEntries(keep.filter((k) => env[k]).map((k) => [k, String(env[k])])),
+      version: app.getVersion(),
+    };
+    fs.writeFileSync(path.join(chappaHome(), "chappa-runtime.json"), JSON.stringify(runtime, null, 2), { encoding: "utf8", mode: 0o600 });
+  } catch (err) {
+    console.warn("[chappa] could not write chappa-runtime.json:", err && err.message);
+  }
+}
+
 function writeChappaOverlayYaml(paths) {
   const overlayPath = path.join(chappaHome(), "chappa-v3-overlay.yml");
   const godsDir = JSON.stringify(path.join(paths.pluginsDir, "gods-eye-view", "app"));
@@ -260,6 +292,7 @@ function writeChappaOverlayYaml(paths) {
         startupTimeoutMs: 30000
 `;
   fs.writeFileSync(overlayPath, yaml, { encoding: "utf8", mode: 0o600 });
+  writeChappaRuntimeFile(paths, yaml);
   return overlayPath;
 }
 

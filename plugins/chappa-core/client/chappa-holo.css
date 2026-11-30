@@ -1252,6 +1252,7 @@ html[data-chappa-theme="graphite"] .cc-stage-overlay::after { display: none !imp
   font-family: system-ui, -apple-system, Segoe UI, sans-serif;
 }
 .cc-ops[data-open="true"] { transform: translateX(0); }
+.cc-ops:not([data-open="true"]) { visibility: hidden; box-shadow: none; transition: transform 0.25s ease, visibility 0s linear 0.25s; }
 .cc-ws-gods-ctrls { display: flex; gap: 6px; align-items: center; }
 .cc-ws-gods-ctrls[hidden] { display: none !important; }
 .cc-ops-head {

@@ -13,9 +13,11 @@
 | BUG-2 — Ultron mapped to the wrong Fish model | **FIXED** — Ultron preset now uses `06cfdb…` | `e2ca9b3` |
 | BUG-4 (B) — HUD overlay covered every popup | **FIXED** — overlay `z-index` 2147483000 → 60 | `0687151` |
 | BUG-6 — missing `edge-tts` cached for process lifetime | **FIXED** — 60s re-probe TTL | `e2ca9b3` |
-| BUG-1 — no Fish API key configured | OPEN (configuration, not code) | — |
-| BUG-3 — TTS failures return HTTP 200 silently | OPEN | — |
-| BUG-4 (A) — permission trigger disabled while locked | OPEN (needs the chevron-rotates test) | — |
+| BUG-1 — no Fish API key configured | OPEN (configuration, not code): add the key in Voice Studio; the installer ships keyless Neural Edge as the fallback | — |
+| BUG-2b — JARVIS preset spoke with Ultron's Fish model | **FIXED** in 3.0.5 — JARVIS uses Assimilis's `e13fa398…` | 3.0.5 |
+| BUG-3 — TTS failures return HTTP 200 silently | **FIXED** in 3.0.5 — the HUD says once per reason which voice it fell back to and why | 3.0.5 |
+| BUG-4 (A) — permission trigger disabled while locked | **VERIFIED** working in a browser on master: the menu opens above the HUD and Full access switches after its confirmation. Users kept the bug because every build reused the 3.0.4 release tag, so installed apps never updated; releases now take the version from `chappa-desktop/package.json` | 3.0.5 |
+| BUG-9 — Local AI missing from the model picker and unable to answer | **FIXED** in 3.0.5 — the `chappa-local` adapter now implements the full LlmAdapter (providerInfo, resolveModel, prepareCall) and streams DeepSeek Harness chunks | 3.0.5 |
 | BUG-5 — procedural core mask quality | OPEN | — |
 | BUG-8 — silent Ollama install (no progress/log) | OPEN | — |
 | BUG-7 — long MCP tool calls time out | OPEN (harness-side, not this repo) | — |

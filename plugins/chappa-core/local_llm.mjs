@@ -833,14 +833,50 @@ export async function deleteLocalModel(rawTag, opts = {}) {
 
 // --- Native DeepSeek Harness `LlmAdapter` (`chappa-local`) --------------------------------------
 
-function toOllamaMessages(messages = [], systemPrompt = '') {
+function blockText(content) {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content
+    .filter((part) => part && part.type === 'text' && typeof part.text === 'string')
+    .map((part) => part.text)
+    .join('');
+}
+
+function parseToolArguments(raw) {
+  if (raw && typeof raw === 'object') return raw;
+  if (typeof raw !== 'string' || !raw.trim()) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    // The model produced arguments that are not JSON; pass them through as text so nothing is lost.
+    return { input: raw };
+  }
+}
+
+/**
+ * Convert DeepSeek Harness request messages (system, developer, user, assistant, tool) into Ollama chat messages.
+ * @param {readonly any[]} [messages] - Request messages with content blocks.
+ * @param {string} [systemPrompt] - One-shot system prompt (loop-built requests carry it as a system message).
+ * @returns {Array<Record<string, unknown>>} Ollama `/api/chat` messages.
+ */
+export function toOllamaMessages(messages = [], systemPrompt = '') {
   const out = [];
   const sys = String(systemPrompt || '').trim();
   if (sys) out.push({ role: 'system', content: sys });
 
   for (const m of messages) {
     if (!m || typeof m !== 'object') continue;
-    const role = m.role === 'assistant' ? 'assistant' : m.role === 'tool' ? 'tool' : 'user';
+    if (m.role === 'system' || m.role === 'developer') {
+      const text = blockText(m.content);
+      if (text) out.push({ role: 'system', content: text });
+      continue;
+    }
+    if (m.role === 'tool') {
+      out.push({ role: 'tool', content: blockText(m.content) || (m.isError ? 'Tool failed.' : '') });
+      continue;
+    }
+    const role = m.role === 'assistant' ? 'assistant' : 'user';
     if (typeof m.content === 'string') {
       out.push({ role, content: m.content });
       continue;
@@ -848,27 +884,21 @@ function toOllamaMessages(messages = [], systemPrompt = '') {
     if (!Array.isArray(m.content)) continue;
     let text = '';
     const toolCalls = [];
+    const images = [];
     for (const part of m.content) {
       if (!part || typeof part !== 'object') continue;
       if (part.type === 'text' && typeof part.text === 'string') {
         text += part.text;
       } else if (part.type === 'tool-call' && part.name) {
-        toolCalls.push({
-          function: {
-            name: String(part.name),
-            arguments: part.arguments && typeof part.arguments === 'object' ? part.arguments : {},
-          },
-        });
-      } else if (part.type === 'tool-result') {
-        out.push({
-          role: 'tool',
-          content: typeof part.output === 'string' ? part.output : JSON.stringify(part.output ?? ''),
-        });
+        toolCalls.push({ function: { name: String(part.name), arguments: parseToolArguments(part.arguments) } });
+      } else if (part.type === 'image' && typeof part.data === 'string') {
+        images.push(part.data);
       }
     }
-    if (text || toolCalls.length) {
+    if (text || toolCalls.length || images.length) {
       const msg = { role, content: text };
       if (toolCalls.length) msg.tool_calls = toolCalls;
+      if (images.length) msg.images = images;
       out.push(msg);
     }
   }
@@ -897,61 +927,105 @@ function toOllamaTools(tools = []) {
 export function createLocalLlmAdapter(opts = {}) {
   const fetchImpl = opts.fetchImpl || fetch;
 
-  return {
-    id: LOCAL_LLM_PROVIDER_ID,
-    name: LOCAL_LLM_PROVIDER_NAME,
+  const describe = (provider, id) => {
+    const cat = LOCAL_MODEL_CATALOG.find((c) => c.id.toLowerCase() === String(id).toLowerCase());
+    return {
+      provider,
+      id,
+      name: cat ? `${cat.name} [Local]` : `${id} [Local]`,
+      description: cat ? cat.note : 'Local Ollama model',
+      inputModalities: ['text'],
+      context: { contextWindow: cat ? cat.contextWindow : 65_536 },
+      defaultMaxTokens: 8192,
+    };
+  };
 
-    async listModels() {
-      const probe = await probeOllama(fetchImpl);
-      if (probe.running && probe.installed.length) {
-        return probe.installed.map((m) => {
-          const cat = LOCAL_MODEL_CATALOG.find((c) => c.id.toLowerCase() === m.id.toLowerCase());
-          return {
-            id: m.id,
-            provider: LOCAL_LLM_PROVIDER_ID,
-            name: cat ? `${cat.name} [Local]` : `${m.id} [Local]`,
-            description: cat ? cat.note : `Local Ollama model (${m.sizeGb} GB)`,
-            contextWindow: cat ? cat.contextWindow : 65_536,
-            defaultMaxTokens: 8192,
-            inputModalities: ['text'],
-          };
-        });
-      }
-      // Show top recommended catalog entries when Ollama is idle so the provider stays discoverable
-      return LOCAL_MODEL_CATALOG.slice(0, 4).map((c) => ({
-        id: c.id,
-        provider: LOCAL_LLM_PROVIDER_ID,
-        name: `${c.name} [Local]`,
-        description: c.note,
-        contextWindow: c.contextWindow,
-        defaultMaxTokens: 8192,
-        inputModalities: ['text'],
-      }));
+  const adapter = {
+    providerInfo(provider) {
+      return { id: provider, name: LOCAL_LLM_PROVIDER_NAME };
+    },
+    providerRetryPolicy() {
+      return undefined;
+    },
+    imageRequestPricing() {
+      return undefined;
+    },
+    imageRequestTarget(_provider, _model, image) {
+      return { width: image.width, height: image.height, maxImageBytes: image.bytes, imageTargetBytes: image.bytes };
     },
 
-    async *stream(request = {}) {
-      const modelId = String(request.model?.id || request.model || 'huihui_ai/qwen3-abliterated:8b');
-      const messages = toOllamaMessages(request.messages, request.systemPrompt || request.system);
-      const tools = toOllamaTools(request.tools);
+    async listModels(provider = LOCAL_LLM_PROVIDER_ID) {
+      const probe = await probeOllama(fetchImpl);
+      // Installed models when Ollama answers; otherwise the top recommendations, so the provider stays visible
+      // in the picker and choosing one explains how to install Ollama.
+      const ids = probe.running && probe.installed.length
+        ? probe.installed.map((m) => m.id)
+        : LOCAL_MODEL_CATALOG.slice(0, 4).map((c) => c.id);
+      return ids.map((id) => {
+        const info = describe(provider, id);
+        return {
+          provider,
+          id,
+          name: info.name,
+          description: info.description,
+          inputModalities: info.inputModalities,
+          badge: { text: probe.running ? 'Local' : 'Local · not installed', tone: probe.running ? 'success' : 'warning' },
+        };
+      });
+    },
+
+    resolveModel(provider, model) {
+      return Promise.resolve(describe(provider, model));
+    },
+
+    async prepareCall(provider, model, signal) {
+      return {
+        model: await adapter.resolveModel(provider, model, signal),
+        stream: (options) => adapter.stream(options),
+      };
+    },
+
+    async *stream(options = {}) {
+      const modelId = String(options.model?.id || options.model || LOCAL_MODEL_CATALOG[0].id);
+      const messages = toOllamaMessages(options.messages, options.system);
+      const tools = toOllamaTools(options.tools);
       const body = {
         model: modelId,
         messages,
         stream: true,
         ...(tools ? { tools } : {}),
         options: {
-          ...(Number.isFinite(request.temperature) ? { temperature: request.temperature } : {}),
-          ...(Number.isFinite(request.maxTokens) ? { num_predict: request.maxTokens } : {}),
+          ...(Number.isFinite(options.temperature) ? { temperature: options.temperature } : {}),
+          ...(Number.isFinite(options.maxTokens) ? { num_predict: options.maxTokens } : {}),
         },
       };
 
-      const res = await fetchImpl(`${ollamaBaseUrl()}/api/chat`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: request.signal,
-      });
+      let res;
+      try {
+        res = await fetchImpl(`${ollamaBaseUrl()}/api/chat`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: options.signal,
+        });
+      } catch (err) {
+        if (options.signal?.aborted) throw err;
+        yield* explain(
+          `Local AI could not reach Ollama at ${ollamaBaseUrl()} (${err.message || err}).\n\n`
+          + 'Open **⬇ Local AI** in the Chappa bar to install Ollama and download a model, '
+          + 'or pick DeepSeek or Antigravity in the model picker.',
+        );
+        return;
+      }
       if (!res.ok || !res.body) {
         const errText = await res.text().catch(() => '');
+        if (res.status === 404) {
+          yield* explain(
+            `The local model \`${modelId}\` is not downloaded yet.\n\n`
+            + 'Open **⬇ Local AI** in the Chappa bar and download it, or pick another model.',
+          );
+          return;
+        }
         throw new Error(`Local Ollama (${modelId}) returned HTTP ${res.status}: ${errText.slice(0, 220)}`);
       }
 
@@ -960,6 +1034,24 @@ export function createLocalLlmAdapter(opts = {}) {
       let buf = '';
       let inputTokens = 0;
       let outputTokens = 0;
+      let blockIndex = 0;
+      let open = null; // { type: 'text' | 'reasoning', index, text }
+      let sawToolCall = false;
+
+      function* closeOpen() {
+        if (!open) return;
+        yield { type: 'block-end', index: open.index, block: { type: open.type, text: open.text } };
+        open = null;
+      }
+      function* delta(type, text) {
+        if (!open || open.type !== type) {
+          yield* closeOpen();
+          open = { type, index: blockIndex++, text: '' };
+          yield { type: 'block-start', index: open.index, blockType: type };
+        }
+        open.text += text;
+        yield { type: type === 'text' ? 'text-delta' : 'reasoning-delta', index: open.index, text };
+      }
 
       while (true) {
         const { done, value } = await reader.read();
@@ -974,26 +1066,25 @@ export function createLocalLlmAdapter(opts = {}) {
           try {
             chunk = JSON.parse(line);
           } catch {
+            // A partial or non-JSON line from Ollama: skip it, the next line carries on.
             continue;
           }
           if (chunk.error) throw new Error(String(chunk.error));
           const msg = chunk.message || {};
-          if (typeof msg.thinking === 'string' && msg.thinking) {
-            yield { type: 'reasoning-delta', text: msg.thinking };
-          }
-          if (typeof msg.content === 'string' && msg.content) {
-            yield { type: 'text-delta', text: msg.content };
-          }
+          if (typeof msg.thinking === 'string' && msg.thinking) yield* delta('reasoning', msg.thinking);
+          if (typeof msg.content === 'string' && msg.content) yield* delta('text', msg.content);
           if (Array.isArray(msg.tool_calls)) {
             for (const tc of msg.tool_calls) {
               const fn = tc?.function;
               if (!fn?.name) continue;
-              yield {
-                type: 'tool-call',
-                id: tc.id || `call_${randomUUID().slice(0, 12)}`,
-                name: String(fn.name),
-                arguments: fn.arguments && typeof fn.arguments === 'object' ? fn.arguments : {},
-              };
+              yield* closeOpen();
+              sawToolCall = true;
+              const index = blockIndex++;
+              const id = tc.id || `local_tc_${randomUUID().slice(0, 12)}`;
+              const args = JSON.stringify(fn.arguments && typeof fn.arguments === 'object' ? fn.arguments : {});
+              yield { type: 'block-start', index, blockType: 'tool-call' };
+              yield { type: 'tool-call-delta', index, id, name: String(fn.name), argumentsDelta: args };
+              yield { type: 'block-end', index, block: { type: 'tool-call', id, name: String(fn.name), arguments: args } };
             }
           }
           if (chunk.done) {
@@ -1002,16 +1093,19 @@ export function createLocalLlmAdapter(opts = {}) {
           }
         }
       }
-
-      yield {
-        type: 'usage',
-        usage: {
-          inputTokens,
-          outputTokens,
-          totalTokens: inputTokens + outputTokens,
-        },
-      };
-      yield { type: 'finish', finishReason: 'stop' };
+      yield* closeOpen();
+      yield { type: 'usage', usage: { inputTokens, outputTokens, totalTokens: inputTokens + outputTokens } };
+      yield { type: 'finish', reason: { kind: sawToolCall ? 'tool-calls' : 'stop' } };
     },
   };
+
+  function* explain(text) {
+    yield { type: 'block-start', index: 0, blockType: 'text' };
+    yield { type: 'text-delta', index: 0, text };
+    yield { type: 'block-end', index: 0, block: { type: 'text', text } };
+    yield { type: 'usage', usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 } };
+    yield { type: 'finish', reason: { kind: 'stop' } };
+  }
+
+  return adapter;
 }

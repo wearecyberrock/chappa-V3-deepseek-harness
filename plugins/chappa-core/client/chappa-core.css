@@ -154,6 +154,8 @@
   transition: transform 0.25s ease;
 }
 .cc-studio[data-open="true"] { transform: none; }
+/* Closed drawers sit just off-screen; hide them after the slide so their shadows do not darken the window's edge. */
+.cc-studio:not([data-open="true"]) { visibility: hidden; box-shadow: none; transition: transform 0.25s ease, visibility 0s linear 0.25s; }
 .cc-studio header {
   display: flex;
   align-items: center;
