@@ -949,6 +949,16 @@
     return 'Tuned browser voice';
   }
 
+  // A wrong-sounding voice must never be silent: say once per reason why the chosen voice was not used.
+  const voiceFallbackSeen = new Set();
+  function noticeVoiceFallback(vObj, detail) {
+    const key = String(detail || '');
+    if (!key || voiceFallbackSeen.has(key)) return;
+    voiceFallbackSeen.add(key);
+    showBubble(`${(vObj && vObj.name) || 'Voice'} · fallback`, key);
+    if (ui.studio && ui.studio.dataset.open === 'true') renderStudio();
+  }
+
   async function speak(text, voiceId, opts) {
     const clean = String(text || '').trim();
     if (!clean) return;
@@ -977,6 +987,8 @@
             : describeEngine(engine);
           showBubble(`${vObj.name || vid}`, detail);
           if (ui.studio && ui.studio.dataset.open === 'true') renderStudio();
+        } else if (fishErr) {
+          noticeVoiceFallback(vObj, `${describeEngine(engine)} instead of Fish Audio: ${fishErr}`);
         }
         await playBlob(await r.blob());
         return;
@@ -987,6 +999,8 @@
       if (announce) {
         showBubble(`${vObj.name || vid}`, `Tuned browser voice${info.reason ? ` · ${info.reason}` : ''}`);
         if (ui.studio && ui.studio.dataset.open === 'true') renderStudio();
+      } else {
+        noticeVoiceFallback(vObj, `Browser voice instead of ${vObj.name || vid}${info.reason ? `: ${info.reason}` : ''} (Voice Studio, Alt+V)`);
       }
       await speakBrowser(info.text || clean, (info.voice && info.voice.browser) || vObj.browser);
     } catch {
@@ -3110,7 +3124,7 @@
   }
 
   window.ChappaCore = {
-    version: '3.0.4',
+    version: '3.0.5',
     base: BASE,
     createMask,
     speak,

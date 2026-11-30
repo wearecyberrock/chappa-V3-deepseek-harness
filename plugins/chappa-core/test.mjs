@@ -18,8 +18,10 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
+import { PassThrough } from 'node:stream';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -36,6 +38,7 @@ import {
   LOCAL_MODEL_CATALOG,
   createLocalLlmAdapter,
   recommendModelsForHardware,
+  toOllamaMessages,
 } from './local_llm.mjs';
 import {
   apply,
@@ -199,11 +202,11 @@ test('Cordis apply() registers index-inject, webServer prefix route, Antigravity
 test('voice presets, speakableText stripping, sanitizeSettings, and STT selection', () => {
   const ids = VOICE_PRESETS.map((p) => p.id);
   assert.deepEqual(ids, ['ultron', 'jarvis', 'roamie']);
-  // Ultron ships the 06cfdb Fish model (the voice the product owner identifies as Ultron).
-  // JARVIS still carries that same id — it has no verified distinct model yet, see the TODO in
-  // voice_core.mjs — so both presets intentionally resolve to one voice for now.
+  // Ultron ships the 06cfdb Fish model (the voice the product owner identifies as Ultron); JARVIS has
+  // its own voice, the one Assimilis uses (world_voice.py JARVIS_VOICE_ID), so the two never sound alike.
   assert.equal(VOICE_PRESETS[0].fishId, '06cfdb3653a4496983d6ad77f98cc184');
-  assert.equal(VOICE_PRESETS[1].fishId, '06cfdb3653a4496983d6ad77f98cc184');
+  assert.equal(VOICE_PRESETS[1].fishId, 'e13fa398a7f445a685316a3de6089ce7');
+  assert.notEqual(VOICE_PRESETS[0].fishId, VOICE_PRESETS[1].fishId);
 
   const cleaned = speakableText('## Alert\nCheck [docs](https://example.com) and ```js\nconsole.log(1)\n``` now!');
   assert.ok(cleaned.includes('Alert'));
@@ -1056,7 +1059,7 @@ test('v3.0.4 Local AI: hardware-matched abliterated model recommender, /api/loca
   const events = [];
   for await (const ev of adapter.stream({
     model: 'huihui_ai/qwen3-abliterated:8b',
-    systemPrompt: 'Be concise.',
+    system: 'Be concise.',
     messages: [{ role: 'user', content: 'Check nmap' }],
     tools: [{ name: 'hackingtool_search', description: 'Search tools', inputSchema: { type: 'object', properties: {} } }],
   })) {
@@ -1064,8 +1067,28 @@ test('v3.0.4 Local AI: hardware-matched abliterated model recommender, /api/loca
   }
   assert.ok(events.some((e) => e.type === 'reasoning-delta' && e.text.includes('Scanning')));
   assert.ok(events.some((e) => e.type === 'text-delta' && e.text.includes('Launching Nmap')));
-  assert.ok(events.some((e) => e.type === 'tool-call' && e.name === 'hackingtool_search'));
+  // DeepSeek Harness stream chunks: numbered blocks, tool calls as tool-call blocks, finish with a reason kind.
+  assert.ok(events.some((e) => e.type === 'block-end' && e.block.type === 'tool-call' && e.block.name === 'hackingtool_search'
+    && typeof e.block.arguments === 'string'));
+  assert.ok(events.every((e) => !['text-delta', 'reasoning-delta'].includes(e.type) || Number.isInteger(e.index)));
   assert.ok(events.some((e) => e.type === 'usage' && e.usage.totalTokens === 60));
+  assert.deepEqual(events.at(-1), { type: 'finish', reason: { kind: 'tool-calls' } });
+  // The adapter answers every LlmAdapter method the picker and the loop call.
+  assert.deepEqual(adapter.providerInfo(LOCAL_LLM_PROVIDER_ID), { id: LOCAL_LLM_PROVIDER_ID, name: 'Local AI (Ollama / Abliterated)' });
+  const prepared = await adapter.prepareCall(LOCAL_LLM_PROVIDER_ID, 'huihui_ai/qwen3-abliterated:8b');
+  assert.equal(prepared.model.id, 'huihui_ai/qwen3-abliterated:8b');
+  assert.equal(typeof prepared.stream, 'function');
+  // System and developer messages go to Ollama as system messages; tool-call arguments are parsed from JSON text.
+  const ollamaMsgs = toOllamaMessages([
+    { role: 'system', content: [{ type: 'text', text: 'You are Chappa.' }] },
+    { role: 'assistant', content: [{ type: 'tool-call', id: 't1', name: 'scan', arguments: '{"target":"a"}' }] },
+    { role: 'tool', toolCallId: 't1', content: [{ type: 'text', text: 'done' }] },
+  ]);
+  assert.deepEqual(ollamaMsgs, [
+    { role: 'system', content: 'You are Chappa.' },
+    { role: 'assistant', content: '', tool_calls: [{ function: { name: 'scan', arguments: { target: 'a' } } }] },
+    { role: 'tool', content: 'done' },
+  ]);
 
   // 3. Live HTTP routes: GET /api/local-models/scan + POST /api/local-models/pull + GET /api/local-models/pull.
   const srv = await startStandaloneServer({ port: 0, fetchImpl: mockOllamaFetch });
@@ -1101,4 +1124,98 @@ test('install.sh --dry-run runs cleanly', () => {
   const out = execFileSync('bash', [path.join(PLUGIN_DIR, 'install.sh'), '--dry-run'], { encoding: 'utf8' });
   assert.match(out, /\[chappa-core\]/);
   assert.match(out, /dry-run/);
+});
+
+test('chappa-agent MCP: other agents hand Chappa a task through dsh headless', async () => {
+  const agent = await import('./agent_mcp.mjs');
+  // The final run event carries the answer and the session; an error reason is reported, not hidden.
+  const events = [
+    '{"type":"session","sessionId":"session-1"}',
+    'a stray log line',
+    '{"type":"final","sessionId":"session-1","reason":{"kind":"stop"},"text":"Scan complete."}',
+  ].join('\n');
+  assert.deepEqual(agent.parseRunEvents(events), { answer: 'Scan complete.', sessionId: 'session-1', error: '' });
+  assert.equal(agent.parseRunEvents('{"type":"final","reason":{"kind":"error","error":{"message":"no key"}},"text":""}').error, 'no key');
+
+  // provider/model choices: the model id may contain slashes; anything else is refused.
+  assert.deepEqual(agent.parseModelChoice('chappa-local/huihui_ai/qwen3-abliterated:8b'), { provider: 'chappa-local', model: 'huihui_ai/qwen3-abliterated:8b' });
+  assert.equal(agent.parseModelChoice('nonsense'), null);
+  assert.equal(agent.parseModelChoice('bad provider/x'), null);
+  assert.match(agent.modelPatchYaml({ provider: 'antigravity', model: 'gemini-2.5-pro' }), /id: agent-default-model[\s\S]*provider: "antigravity"[\s\S]*model: "gemini-2.5-pro"/u);
+
+  // The model picked in Chappa's picker is the default.
+  const home = mkdtempSync(path.join(os.tmpdir(), 'chappa-agent-'));
+  try {
+    mkdirSync(path.join(home, 'profiles', 'web'), { recursive: true });
+    writeFileSync(path.join(home, 'profiles', 'web', 'cordis.patch.yml'),
+      '- id: other\n  config: {}\n- id: agent-default-model\n  name: "@deepseek-ai/dsh-agent-default-model"\n  config:\n    provider: chappa-local\n    model: huihui_ai/qwen3-abliterated:4b\n');
+    assert.deepEqual(agent.pickedModel(home), { provider: 'chappa-local', model: 'huihui_ai/qwen3-abliterated:4b' });
+    assert.equal(agent.pickedModel(path.join(home, 'missing')), null);
+
+    const overlay = path.join(home, 'overlay.yml');
+    writeFileSync(overlay, '[]\n');
+    assert.deepEqual(
+      agent.buildTaskArgs({ dshBin: '/x/bin.js', overlay }, { session_id: 's-1', permission_mode: 'read-only', modelPatch: '/tmp/m.yml' }),
+      ['/x/bin.js', 'headless', '--patch', overlay, '--patch', '/tmp/m.yml', '--session-id', 's-1', '--permission-mode', 'read-only', '--json', '-'],
+    );
+
+    // A full run with a stand-in dsh: the task goes on stdin, the picked model as a patch, the answer comes back.
+    const seen = {};
+    const fakeSpawn = (cmd, args) => {
+      seen.cmd = cmd;
+      seen.args = args;
+      const child = new EventEmitter();
+      child.stdout = new PassThrough();
+      child.stderr = new PassThrough();
+      child.stdin = new PassThrough();
+      let task = '';
+      child.stdin.on('data', (d) => { task += d; });
+      child.stdin.on('end', () => {
+        const patch = readFileSync(args[args.indexOf('--patch', 4) + 1], 'utf8');
+        seen.patch = patch;
+        child.stdout.end(`{"type":"final","sessionId":"session-9","reason":{"kind":"stop"},"text":"Did: ${task}"}\n`);
+        setImmediate(() => child.emit('close', 0));
+      });
+      child.kill = () => {};
+      return child;
+    };
+    const out = await agent.runChappaTask({ task: 'check example.com headers' }, {
+      runtime: { nodeBin: 'node', dshBin: '/x/bin.js', cwd: home, overlay, env: {} },
+      spawnImpl: fakeSpawn,
+      picked: () => ({ provider: 'antigravity', model: 'gemini-2.5-pro' }),
+    });
+    assert.deepEqual(out, { ok: true, answer: 'Did: check example.com headers', session_id: 'session-9', model: 'antigravity/gemini-2.5-pro' });
+    assert.match(seen.patch, /provider: "antigravity"/u);
+    assert.equal(existsSync(seen.args[seen.args.indexOf('--patch', 4) + 1]), false, 'the per-task model patch is removed afterwards');
+
+    assert.equal((await agent.runChappaTask({ task: '' })).ok, false);
+    assert.equal((await agent.runChappaTask({ task: 'x', session_id: 'bad id!' })).ok, false);
+    assert.match((await agent.runChappaTask({ task: 'x' }, { runtime: null, picked: () => null })).error, /not installed/u);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+
+  // MCP: initialize, the two tools, an unknown tool refused.
+  const init = await agent.handleRequest({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
+  assert.equal(init.result.serverInfo.name, 'chappa-agent');
+  const list = await agent.handleRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+  assert.deepEqual(list.result.tools.map((t) => t.name), ['chappa_task', 'chappa_status']);
+  const called = await agent.handleRequest(
+    { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'chappa_task', arguments: { task: 'hi' } } },
+    { run: async () => ({ ok: true, answer: 'hello', session_id: 's-2' }) },
+  );
+  assert.equal(called.result.content[0].text, 'hello\n\n[chappa session_id: s-2]');
+  assert.equal(called.result.isError, false);
+  const unknown = await agent.handleRequest({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'nope' } });
+  assert.equal(unknown.error.code, -32602);
+  assert.equal(await agent.handleRequest({ jsonrpc: '2.0', method: 'notifications/initialized' }), null);
+});
+
+test('one Chappa version everywhere: the desktop app, the plugin status and the HUD client agree', async () => {
+  const { CHAPPA_V3_VERSION } = await import('./hud_bus.mjs');
+  const desktop = JSON.parse(readFileSync(new URL('../../chappa-desktop/package.json', import.meta.url), 'utf8')).version;
+  const client = /\bversion: '(\d+\.\d+\.\d+)'/u.exec(readFileSync(new URL('./client/chappa-core.js', import.meta.url), 'utf8'));
+  assert.equal(CHAPPA_V3_VERSION, desktop, 'hud_bus.mjs CHAPPA_V3_VERSION must equal chappa-desktop/package.json');
+  assert.ok(client, 'chappa-core.js exposes its version');
+  assert.equal(client[1], desktop, 'client/chappa-core.js version must equal chappa-desktop/package.json');
 });

@@ -63,8 +63,57 @@ Type natural requests in DeepSeek chat or the 3D Core command bar:
 
 ---
 
-## 5. Data & Privacy Locations
+## 5. Switch models: DeepSeek, Local AI, Antigravity
+
+Open the model picker in the chat bar (bottom right of the message box). It lists every provider Chappa has:
+
+- **DeepSeek**: sign in, or add your DeepSeek API key in **Settings → Models**.
+- **Local AI (Ollama / Abliterated)**: models on this PC. A model marked **not installed** needs Ollama and a download:
+  open **⬇ Local AI** in the Chappa bar, which scans your hardware, installs Ollama and downloads the best fit.
+- **Antigravity (Shared)**: your signed-in Antigravity CLI, an Antigravity token or a Gemini key (the **Antigravity**
+  button in the Chappa bar).
+
+The model you pick becomes the default for new chats. The **access mode** next to it (Read only, Workspace write,
+Full access) controls what the agent may do without asking.
+
+## 6. Let other agents drive Chappa (MCP)
+
+Chappa ships a small MCP server, `chappa-agent`. Any agent that speaks MCP (Claude Code, Codex, OpenCode, Hermes or
+Assimilis) can add it and hand Chappa tasks:
+
+- `chappa_task`: Chappa does one task with all its plugins and returns its answer. It uses the model picked in Chappa,
+  or the `model` you pass (`deepseek-official/deepseek-chat`, `chappa-local/huihui_ai/qwen3-abliterated:8b`,
+  `antigravity/gemini-2.5-pro`). Pass the returned `session_id` to continue the same Chappa conversation, and
+  `permission_mode` (for example `read-only`) to limit what it may do.
+- `chappa_status`: whether Chappa is installed, and which model it will use.
+
+Start Chappa V3 once first: it writes `~/.chappa/chappa-runtime.json`, which tells the server where Chappa is.
+
+**Claude Code** (Windows; one command):
+
+```powershell
+claude mcp add chappa -- "C:\Program Files\Chappa V3\resources\node\node.exe" "C:\Program Files\Chappa V3\resources\dsh\node_modules\@chappa\core\agent_mcp.mjs"
+```
+
+**Any other MCP client** (JSON config):
+
+```json
+{
+  "mcpServers": {
+    "chappa": {
+      "command": "C:\\Program Files\\Chappa V3\\resources\\node\\node.exe",
+      "args": ["C:\\Program Files\\Chappa V3\\resources\\dsh\\node_modules\\@chappa\\core\\agent_mcp.mjs"]
+    }
+  }
+}
+```
+
+**Assimilis:** add the same command under **Settings → Key vault and MCP servers**; every Assimilis agent then has
+`chappa_task`.
+
+## 7. Data & Privacy Locations
 
 - **DeepSeek Harness profile & sessions:** `~/.dsh/`
 - **Chappa V3 config, voice keys (`0600`), zero-root PostgreSQL (`15432`), logs, and hot modules / custom `.obj` masks:** `~/.chappa/`
+- **Where other agents find Chappa:** `~/.chappa/chappa-runtime.json` (paths only, no keys).
 - All keys stay strictly on your local machine and are never transmitted except directly to the provider you configure.

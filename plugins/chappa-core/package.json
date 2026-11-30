@@ -19,7 +19,8 @@
     "./terminal-stream": "./terminal_stream.mjs",
     "./server": "./server.mjs",
     "./package.json": "./package.json",
-    "./cordis.patch.yml": "./cordis.patch.yml"
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./agent-mcp": "./agent_mcp.mjs"
   },
   "files": [
     "index.js",
@@ -28,6 +29,7 @@
     "voice_core.mjs",
     "hud_bus.mjs",
     "hud_mcp.mjs",
+    "agent_mcp.mjs",
     "runtime_supervisor.mjs",
     "reverse_proxy.mjs",
     "terminal_stream.mjs",
@@ -57,5 +59,8 @@
   "scripts": {
     "start": "node ./server.mjs",
     "test": "node --test ./test.mjs"
+  },
+  "bin": {
+    "chappa-agent-mcp": "./agent_mcp.mjs"
   }
 }

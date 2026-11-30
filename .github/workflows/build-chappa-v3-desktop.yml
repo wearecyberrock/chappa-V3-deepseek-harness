@@ -28,6 +28,14 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Read the Chappa version (chappa-desktop/package.json is the one source)
+        shell: pwsh
+        run: |
+          $ver = (Get-Content chappa-desktop/package.json -Raw | ConvertFrom-Json).version
+          if (-not $ver) { throw "chappa-desktop/package.json has no version" }
+          "CHAPPA_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Building Chappa V3 $ver"
+
       - name: Enable Windows Developer Mode (symlink support for pnpm)
         shell: pwsh
         run: |
@@ -174,6 +182,7 @@ jobs:
             "$res/dsh/node_modules/@deepseek-ai/dsh-error/package.json",
             "$res/dsh/node_modules/@deepseek-ai/dsh-web-app/package.json",
             "$res/dsh/node_modules/@chappa/core/index.js",
+            "$res/dsh/node_modules/@chappa/core/agent_mcp.mjs",
             "$res/dsh/node_modules/@chappa/core/node_modules/node-edge-tts/package.json",
             "$res/plugins/gods-eye-view/app/dist/index.html",
             "$res/plugins/vigil/app/clients/web/build/index.html",
@@ -290,7 +299,7 @@ jobs:
             $stResp = Invoke-WebRequest -Uri "http://127.0.0.1:17395/chappa-core/api/status" -WebSession $smokeSess -UseBasicParsing -TimeoutSec 15
             if ($stResp.StatusCode -ne 200) { throw "Status HTTP $($stResp.StatusCode)" }
             $stJson = $stResp.Content | ConvertFrom-Json
-            if ($stJson.version -ne "3.0.4") { throw "Expected version 3.0.4, got $($stJson.version)" }
+            if ($stJson.version -ne $env:CHAPPA_VERSION) { throw "Expected version $env:CHAPPA_VERSION, got $($stJson.version)" }
             if ($stJson.tts.edgeNeural -ne $true) { throw "Built-in keyless Neural Edge TTS not active in staged bundle: $($stResp.Content)" }
             if ($stJson.tts.fish.models[0] -ne "drama-3") { throw "Expected drama-3 first in Fish model chain: $($stResp.Content)" }
 
@@ -351,23 +360,27 @@ jobs:
       - name: Publish GitHub Release with Direct Setup.exe Download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.0.4-alpha
-          name: "Chappa V3.0.4 Alpha — Crimson Binary (0/1) Guy Fawkes Core + Hardware Auto-Scanner & 1-Click Local Abliterated Models"
+          # Each version gets its own release, so installed apps see a newer one and update themselves.
+          tag_name: v${{ env.CHAPPA_VERSION }}-alpha
+          name: "Chappa V${{ env.CHAPPA_VERSION }} Alpha"
           body: |
-            ## Chappa V3.0.4 Alpha — Windows Desktop Setup.exe
+            ## Chappa V${{ env.CHAPPA_VERSION }} Alpha — Windows Desktop Setup.exe
 
-            **Razor Crimson Red Chappa V3 GUI + WebGL2 Binary (`0`/`1`) Particle Hooded Guy Fawkes Hacker Mask + 1-Click PC Hardware Auto-Scanner & Local Abliterated Model Downloader — running alongside 100% Raw Base DeepSeek Harness, DeepSeek Login, Antigravity Shared Models, Keyless Neural Ultron/JARVIS Voice, God's Eye, Vigil SOC & 315 HackingTools.**
+            Download **`Chappa-V3-Setup-${{ env.CHAPPA_VERSION }}.exe`** below and run it over any earlier Chappa V3:
+            your `~/.dsh` DeepSeek sessions and accounts and your `~/.chappa` settings and keys are kept.
+            Installed Chappa V3 apps also find this release by themselves (**Chappa V3 → Check for Updates…**).
 
-            ### Major Upgrades in v3.0.4-alpha
-            - **Crimson Red GUI by default**: Top bar, Core Stage, KPI HUD, orbital cards, Local AI / Ops drawer, Voice Studio, and Hologram Popups are now razor Crimson Red (`#ff1e38`) out of the box (with 5 instant palette dots if you ever want to switch).
-            - **High-Quality 3D Hooded Guy Fawkes Hacker Mask made of ACTUAL `0` & `1` WebGL2 GPU Particles**: Rebuilt `chappa-particle-core.js` with a two-pass GPU engine and a crisp `512×256` monospace `0`/`1` glyph atlas — sculpting the iconic Guy Fawkes eyebrows, dark almond eye slits, proud nose & cheekbones, curly upturned handlebar mustache, knowing smirk, pointed goatee, and draped hood out of individually legible glowing crimson `0`s and `1`s, orbited by Assimilis Core tilted binary rings!
-            - **1-Click PC Hardware Auto-Scanner & Local Abliterated Model Manager (`⬇ Local AI` button)**:
-              - Automatically scans your PC's **GPU & VRAM** (NVIDIA `nvidia-smi`, Windows AMD/Intel CIM + 64-bit VRAM registry, Apple Silicon), **System RAM**, **CPU threads**, **free disk space**, and **Ollama** status.
-              - Recommends the **#1 best-fitting abliterated model** for your exact machine (`huihui_ai/qwen3-abliterated:1.7b/4b/8b/14b/30b/32b`, `huihui_ai/deepseek-r1-abliterated:*`, `huihui_ai/dolphin3-abliterated:8b`, `huihui_ai/gemma3-abliterated:12b`, or any custom Ollama / Hugging Face `hf.co/...` GGUF).
-              - **1-Click Install Ollama** + **1-Click Download** with live crimson progress bar, auto-registered directly inside DeepSeek Harness's native Model Picker under **`Local AI (Ollama / Abliterated)`** with streaming thinking & MCP tool calling!
-
-            ### Auto-Updating Installer
-            - Run **`Chappa-V3-Setup-3.0.4.exe`** right over `v3.0.3-alpha` / `v3.0.2-alpha` — all `~/.dsh` DeepSeek sessions & accounts and `~/.chappa` settings are preserved.
+            ### In 3.0.5
+            - **One model switch that works:** DeepSeek, **Local AI** (Ollama / abliterated models) and **Antigravity**
+              all appear in the chat bar's model picker. Local AI was missing from the picker and could not answer;
+              it now streams replies, reasoning and tool calls like the other providers.
+            - **The access-mode switch** (Read only / Workspace write / Full access) opens above the Chappa HUD.
+            - **Voices:** JARVIS has its own voice again (it was speaking with Ultron's), and when Chappa has to fall
+              back to another voice it now says why once, instead of switching silently.
+            - **Other agents can drive Chappa:** add the `chappa-agent` MCP server to Claude Code, Codex, OpenCode or
+              Assimilis and hand Chappa tasks (`chappa_task`), on the model you picked or one you name. See
+              `CHAPPA_V3_USER_GUIDE.md`.
+            - The closed Ops and Voice drawers no longer shade the window's right edge.
           files: |
             chappa-desktop/dist/*.exe
             chappa-desktop/dist/SHA256SUMS.txt
