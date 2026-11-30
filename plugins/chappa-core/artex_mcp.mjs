@@ -22,7 +22,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const PROTOCOL_VERSION = '2025-06-18';
-const SERVER_INFO = { name: 'artex', version: '3.0.7' };
+const SERVER_INFO = { name: 'artex', version: '3.0.8' };
 const DEFAULT_TIMEOUT_MS = 30_000;
 const MAX_GOAL_CHARS = 20_000;
 

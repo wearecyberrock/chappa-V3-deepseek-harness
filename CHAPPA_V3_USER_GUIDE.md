@@ -125,10 +125,12 @@ database and AGPL licence). Chappa does not include it; Chappa **connects** to y
 { "url": "http://127.0.0.1:8899", "password": "your-artex-admin-password" }
 ```
 
-3. In Chappa, the DeepSeek agent then has these tools (and so does any other agent you connect ARTEX to):
-   - `artex_start_pentest` — give ARTEX a goal and the authorized scope; it plans and runs a real pentest.
-   - `artex_task` / `artex_findings` — watch it and read the vulnerabilities and their evidence.
-   - `artex_control` — pause, resume or stop.
+The agent always knows about ARTEX: ask it "is ARTEX connected?" and it runs `artex_status`, which tells you whether
+it is reachable and, if not, how to connect it. Once connected, the DeepSeek agent (and any other agent you connect
+ARTEX to) can use:
+- `artex_start_pentest` — give ARTEX a goal and the authorized scope; it plans and runs a real pentest.
+- `artex_task` / `artex_findings` — watch it and read the vulnerabilities and their evidence.
+- `artex_control` — pause, resume or stop.
 
 **Only test targets you are authorized to test.** State the authorized scope in the goal. ARTEX enforces its own scope
 rules, approval gates and budgets; Chappa only sends it the goal and reads the results.

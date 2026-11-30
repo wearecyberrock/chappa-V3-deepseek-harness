@@ -371,6 +371,11 @@ jobs:
             your `~/.dsh` DeepSeek sessions and accounts and your `~/.chappa` settings and keys are kept.
             Installed Chappa V3 apps also find this release by themselves (**Chappa V3 → Check for Updates…**).
 
+            ### In 3.0.8
+            - **The agent always knows about ARTEX:** ask Chappa "is ARTEX connected?" and it reports whether the
+              pentest engine is reachable and how to connect it. The ARTEX tools are always present (and report their
+              own state) instead of being hidden until configured.
+
             ### In 3.0.7
             - **Connect ARTEX:** point Chappa at your own [ARTEX](https://github.com/wearecyberrock/ARTEX) autonomous
               pentest server (`ARTEX_URL` + password, or `~/.chappa/artex.json`) and the agent can start scoped

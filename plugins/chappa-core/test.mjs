@@ -1286,21 +1286,18 @@ test('artex MCP: config, auth, and a scoped pentest driven over the HTTP API', a
   const list = await artex.handleRequest({ jsonrpc: '2.0', id: 10, method: 'tools/list' });
   assert.deepEqual(list.result.tools.map((t) => t.name), ['artex_status', 'artex_start_pentest', 'artex_task', 'artex_findings', 'artex_control']);
 
-  // buildArtexMcpEntry: only when configured.
+  // buildArtexMcpEntry: always registered (so the agent can report ARTEX's state), carrying any ARTEX_* env through.
   const idx = await import('./index.js');
   const prevUrl = process.env.ARTEX_URL;
-  const prevHome = process.env.CHAPPA_HOME;
   try {
-    process.env.CHAPPA_HOME = '/no/such/home';
     delete process.env.ARTEX_URL;
-    assert.equal(idx.buildArtexMcpEntry(), null);
+    const unset = idx.buildArtexMcpEntry();
+    assert.equal(unset.transport, 'stdio');
+    assert.ok(unset.args[0].endsWith('artex_mcp.mjs'));
+    assert.equal('ARTEX_URL' in unset.env, false);
     process.env.ARTEX_URL = 'http://127.0.0.1:8899';
-    const entry = idx.buildArtexMcpEntry();
-    assert.equal(entry.transport, 'stdio');
-    assert.ok(entry.args[0].endsWith('artex_mcp.mjs'));
-    assert.equal(entry.env.ARTEX_URL, 'http://127.0.0.1:8899');
+    assert.equal(idx.buildArtexMcpEntry().env.ARTEX_URL, 'http://127.0.0.1:8899');
   } finally {
     if (prevUrl === undefined) delete process.env.ARTEX_URL; else process.env.ARTEX_URL = prevUrl;
-    if (prevHome === undefined) delete process.env.CHAPPA_HOME; else process.env.CHAPPA_HOME = prevHome;
   }
 });

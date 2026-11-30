@@ -47,7 +47,7 @@ const GUIDANCE = [
   'When the user asks to look up info on an email/Gmail, inspect an IOC, draw a diagram/architecture/kill-chain, visualize metrics, or show results on God\'s Eye View, project the result as a live hologram popup using `mcp__chappa-core__chappa_lookup_email`, `mcp__chappa-core__chappa_summon_hologram`, `mcp__chappa-core__chappa_draw_diagram`, or `mcp__chappa-core__chappa_godseye_plot` (or switch workspaces seamlessly with `mcp__chappa-core__chappa_switch_view`).',
   'Tools named `mcp__hackingtool__*` (when mounted) provide search, installation, and allowlisted WSL execution across the 315-tool security catalog (including John the Ripper, Nmap, Hashcat, Hydra, SQLMap).',
   'Standard fenced `mermaid`, `svg`, `chart`, and `chappa-holo` blocks in your reply are also rendered automatically into interactive hologram popups.',
-  'Tools named `mcp__artex__*` (when ARTEX is connected) run ARTEX, a separate autonomous pentest engine: `artex_start_pentest` plans and executes a scoped pentest, `artex_task` polls it, and `artex_findings` reads the vulnerabilities and their evidence. Only use targets the user is authorized to test, and state the authorized scope in the goal; ARTEX enforces its own scope rules and approval gates.',
+  'Tools named `mcp__artex__*` connect to ARTEX, a separate self-hosted autonomous pentest engine. Call `artex_status` to tell the user whether ARTEX is connected (and, if not, how to connect it: set ARTEX_URL or ~/.chappa/artex.json). When connected: `artex_start_pentest` plans and executes a scoped pentest, `artex_task` polls it, and `artex_findings` reads the vulnerabilities and their evidence. Only use targets the user is authorized to test, and state the authorized scope in the goal; ARTEX enforces its own scope rules and approval gates.',
 ].join(' ');
 
 /**
@@ -252,22 +252,15 @@ export function buildHackingToolMcpEntry() {
 }
 
 /**
- * Build the optional `ctx.mcpManager.register()` entry for ARTEX (`mcp__artex__*`), when a user has connected one
- * (ARTEX_URL env or ~/.chappa/artex.json). ARTEX is a separate AGPL program; this only runs a small stdio client to it.
- * @returns {Record<string, unknown> | null} The MCP server entry, or null when ARTEX is not configured.
+ * Build the `ctx.mcpManager.register()` entry for ARTEX (`mcp__artex__*`): the connected autonomous pentest engine.
+ * Always registered so the agent can report whether ARTEX is connected and how to connect it. ARTEX is a separate AGPL
+ * program; this only runs a small stdio client to the user's own ARTEX deployment.
+ * @returns {Record<string, unknown>} The MCP server entry.
  */
 export function buildArtexMcpEntry() {
-  let configured = false;
-  try {
-    const home = process.env.CHAPPA_HOME || path.join(process.env.HOME || process.env.USERPROFILE || '', '.chappa');
-    configured = Boolean((process.env.ARTEX_URL || '').trim())
-      || (existsSync(path.join(home, 'artex.json'))
-        && /"url"\s*:\s*"https?:\/\//iu.test(readFileSync(path.join(home, 'artex.json'), 'utf8')));
-  } catch {
-    // Cannot read the home folder: treat ARTEX as not configured.
-    configured = false;
-  }
-  if (!configured) return null;
+  // Always register: the agent should know ARTEX exists and be able to report whether it is connected (artex_status)
+  // and how to connect it. The tools handle the not-configured case themselves, and the stdio client only reaches out
+  // to ARTEX when a tool is actually called, so an unconnected ARTEX costs nothing.
   return {
     transport: 'stdio',
     command: process.execPath,
