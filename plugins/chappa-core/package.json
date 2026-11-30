@@ -20,7 +20,8 @@
     "./server": "./server.mjs",
     "./package.json": "./package.json",
     "./cordis.patch.yml": "./cordis.patch.yml",
-    "./agent-mcp": "./agent_mcp.mjs"
+    "./agent-mcp": "./agent_mcp.mjs",
+    "./artex-mcp": "./artex_mcp.mjs"
   },
   "files": [
     "index.js",
@@ -30,6 +31,7 @@
     "hud_bus.mjs",
     "hud_mcp.mjs",
     "agent_mcp.mjs",
+    "artex_mcp.mjs",
     "runtime_supervisor.mjs",
     "reverse_proxy.mjs",
     "terminal_stream.mjs",

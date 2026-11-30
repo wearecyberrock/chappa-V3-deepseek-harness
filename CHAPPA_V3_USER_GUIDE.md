@@ -111,9 +111,32 @@ claude mcp add chappa -- "C:\Program Files\Chappa V3\resources\node\node.exe" "C
 **Assimilis:** add the same command under **Settings → Key vault and MCP servers**; every Assimilis agent then has
 `chappa_task`.
 
-## 7. Data & Privacy Locations
+## 7. Connect ARTEX (autonomous pentest engine)
+
+[ARTEX](https://github.com/wearecyberrock/ARTEX) is a separate self-hosted pentesting platform (its own app, Docker,
+database and AGPL licence). Chappa does not include it; Chappa **connects** to your own ARTEX and can drive it.
+
+1. Run ARTEX (see its own README) and note its URL, e.g. `http://127.0.0.1:8899`, and the `ARTEX` admin password.
+2. Tell Chappa where it is. Either set environment variables before Chappa starts:
+   - `ARTEX_URL`, `ARTEX_PASSWORD` (or `ARTEX_TOKEN` for a pre-made token)
+   - or write `~/.chappa/artex.json` (keep it private, `0600`):
+
+```json
+{ "url": "http://127.0.0.1:8899", "password": "your-artex-admin-password" }
+```
+
+3. In Chappa, the DeepSeek agent then has these tools (and so does any other agent you connect ARTEX to):
+   - `artex_start_pentest` — give ARTEX a goal and the authorized scope; it plans and runs a real pentest.
+   - `artex_task` / `artex_findings` — watch it and read the vulnerabilities and their evidence.
+   - `artex_control` — pause, resume or stop.
+
+**Only test targets you are authorized to test.** State the authorized scope in the goal. ARTEX enforces its own scope
+rules, approval gates and budgets; Chappa only sends it the goal and reads the results.
+
+## 8. Data & Privacy Locations
 
 - **DeepSeek Harness profile & sessions:** `~/.dsh/`
 - **Chappa V3 config, voice keys (`0600`), zero-root PostgreSQL (`15432`), logs, and hot modules / custom `.obj` masks:** `~/.chappa/`
 - **Where other agents find Chappa:** `~/.chappa/chappa-runtime.json` (paths only, no keys).
+- **ARTEX connection** (if used): `~/.chappa/artex.json` (your ARTEX URL and admin password; keep it `0600`).
 - All keys stay strictly on your local machine and are never transmitted except directly to the provider you configure.

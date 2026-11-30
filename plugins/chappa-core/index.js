@@ -39,6 +39,7 @@ const SERVER_NAME = 'chappa-core';
 const PLUGIN_DIR = path.dirname(fileURLToPath(import.meta.url));
 const SKILL_ENTRY = fileURLToPath(new URL('./skills/chappa-core/SKILL.md', import.meta.url));
 const MCP_ENTRY = fileURLToPath(new URL('./hud_mcp.mjs', import.meta.url));
+const ARTEX_MCP_ENTRY = fileURLToPath(new URL('./artex_mcp.mjs', import.meta.url));
 const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u;
 
 const GUIDANCE = [
@@ -46,6 +47,7 @@ const GUIDANCE = [
   'When the user asks to look up info on an email/Gmail, inspect an IOC, draw a diagram/architecture/kill-chain, visualize metrics, or show results on God\'s Eye View, project the result as a live hologram popup using `mcp__chappa-core__chappa_lookup_email`, `mcp__chappa-core__chappa_summon_hologram`, `mcp__chappa-core__chappa_draw_diagram`, or `mcp__chappa-core__chappa_godseye_plot` (or switch workspaces seamlessly with `mcp__chappa-core__chappa_switch_view`).',
   'Tools named `mcp__hackingtool__*` (when mounted) provide search, installation, and allowlisted WSL execution across the 315-tool security catalog (including John the Ripper, Nmap, Hashcat, Hydra, SQLMap).',
   'Standard fenced `mermaid`, `svg`, `chart`, and `chappa-holo` blocks in your reply are also rendered automatically into interactive hologram popups.',
+  'Tools named `mcp__artex__*` (when ARTEX is connected) run ARTEX, a separate autonomous pentest engine: `artex_start_pentest` plans and executes a scoped pentest, `artex_task` polls it, and `artex_findings` reads the vulnerabilities and their evidence. Only use targets the user is authorized to test, and state the authorized scope in the goal; ARTEX enforces its own scope rules and approval gates.',
 ].join(' ');
 
 /**
@@ -250,6 +252,39 @@ export function buildHackingToolMcpEntry() {
 }
 
 /**
+ * Build the optional `ctx.mcpManager.register()` entry for ARTEX (`mcp__artex__*`), when a user has connected one
+ * (ARTEX_URL env or ~/.chappa/artex.json). ARTEX is a separate AGPL program; this only runs a small stdio client to it.
+ * @returns {Record<string, unknown> | null} The MCP server entry, or null when ARTEX is not configured.
+ */
+export function buildArtexMcpEntry() {
+  let configured = false;
+  try {
+    const home = process.env.CHAPPA_HOME || path.join(process.env.HOME || process.env.USERPROFILE || '', '.chappa');
+    configured = Boolean((process.env.ARTEX_URL || '').trim())
+      || (existsSync(path.join(home, 'artex.json'))
+        && /"url"\s*:\s*"https?:\/\//iu.test(readFileSync(path.join(home, 'artex.json'), 'utf8')));
+  } catch {
+    // Cannot read the home folder: treat ARTEX as not configured.
+    configured = false;
+  }
+  if (!configured) return null;
+  return {
+    transport: 'stdio',
+    command: process.execPath,
+    args: [ARTEX_MCP_ENTRY],
+    env: {
+      ...(process.env.CHAPPA_HOME ? { CHAPPA_HOME: process.env.CHAPPA_HOME } : {}),
+      ...(process.env.ARTEX_URL ? { ARTEX_URL: process.env.ARTEX_URL } : {}),
+      ...(process.env.ARTEX_PASSWORD ? { ARTEX_PASSWORD: process.env.ARTEX_PASSWORD } : {}),
+      ...(process.env.ARTEX_TOKEN ? { ARTEX_TOKEN: process.env.ARTEX_TOKEN } : {}),
+      ...(process.env.ARTEX_USERNAME ? { ARTEX_USERNAME: process.env.ARTEX_USERNAME } : {}),
+    },
+    startupTimeoutMs: 20_000,
+    toolLoading: 'on-demand',
+  };
+}
+
+/**
  * Build the `webserver/index-inject` rows that install the Chappa Core theme, Assimilis WebGL2 Particle Core, Hologram HUD, 3D Globe, and client script.
  * @param {{ basePath?: string, theme?: string }} [opts] - Resolved plugin config.
  * @returns {Array<Record<string, unknown>>} IndexInjection rows.
@@ -336,6 +371,17 @@ export function apply(ctx, rawConfig = {}) {
     } catch {
       // Skip silently if hackingtool is already registered or unavailable.
     }
+    try {
+      const artexEntry = buildArtexMcpEntry();
+      if (artexEntry) {
+        const disposeArtex = scope.mcpManager.register('artex', artexEntry);
+        if (typeof disposeArtex === 'function' && typeof scope.effect === 'function') {
+          scope.effect(() => disposeArtex, 'chappa-core: ARTEX pentest MCP server');
+        }
+      }
+    } catch {
+      // Skip silently if ARTEX is already registered or unavailable.
+    }
   };
 
   const registerAntigravityLlm = (scope) => {
@@ -393,6 +439,7 @@ export default {
   apply,
   resolvePluginConfig,
   buildHudMcpEntry,
+  buildArtexMcpEntry,
   buildHackingToolMcpEntry,
   buildIndexInjections,
   createSkillProvider,

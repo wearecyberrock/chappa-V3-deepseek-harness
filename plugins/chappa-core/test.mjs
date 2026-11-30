@@ -1219,3 +1219,88 @@ test('one Chappa version everywhere: the desktop app, the plugin status and the 
   assert.ok(client, 'chappa-core.js exposes its version');
   assert.equal(client[1], desktop, 'client/chappa-core.js version must equal chappa-desktop/package.json');
 });
+
+test('artex MCP: config, auth, and a scoped pentest driven over the HTTP API', async () => {
+  const artex = await import('./artex_mcp.mjs');
+
+  // Config comes from the environment, then ~/.chappa/artex.json; no URL = not configured.
+  assert.equal(artex.readConfig({}), null);
+  assert.deepEqual(artex.readConfig({ CHAPPA_HOME: '/no/such/home', ARTEX_URL: 'http://127.0.0.1:8899/', ARTEX_PASSWORD: 'pw' }),
+    { url: 'http://127.0.0.1:8899', username: 'ARTEX', password: 'pw', token: '' });
+
+  // A stand-in ARTEX server: login -> token, then authorized task create / status / findings.
+  const calls = [];
+  const fakeFetch = async (url, init = {}) => {
+    const u = new URL(url);
+    const auth = (init.headers && init.headers.authorization) || '';
+    const body = init.body ? JSON.parse(init.body) : null;
+    calls.push({ method: init.method, path: u.pathname + u.search, auth, body });
+    const json = (code, obj) => ({ ok: code < 400, status: code, text: async () => JSON.stringify(obj) });
+    if (u.pathname === '/api/auth/login') {
+      return body && body.password === 'pw' ? json(200, { token: 'jwt-123' }) : json(401, { error: 'bad' });
+    }
+    if (auth !== 'Bearer jwt-123') return json(401, { error: 'no token' });
+    if (u.pathname === '/api/auth/status') return json(200, { initialized: true });
+    if (u.pathname === '/api/tasks' && init.method === 'POST') return json(200, { id: 42 });
+    if (u.pathname === '/api/tasks/42') return json(200, { status: 'running', goal: body ? '' : 'test staging' });
+    if (u.pathname === '/api/tasks/42/outcome') return json(200, { proven: false });
+    if (u.pathname.startsWith('/api/exploration/findings')) {
+      return json(200, [{ id: 7, title: 'Reflected XSS', severity: 'high', asset: 'app.staging.example.com', summary: 'param q' }]);
+    }
+    return json(404, { error: 'nope' });
+  };
+  const client = new artex.ArtexClient({ url: 'http://artex.local', username: 'ARTEX', password: 'pw', token: '' }, { fetchImpl: fakeFetch });
+  const cfg = { url: 'http://artex.local', username: 'ARTEX', password: 'pw', token: '' };
+  const deps = { client, cfg };
+
+  const status = await artex.handleRequest({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'artex_status' } }, deps);
+  assert.deepEqual(status.result.structuredContent, { ok: true, configured: true, url: 'http://artex.local', reachable: true, password_initialized: true });
+
+  const started = await artex.handleRequest({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'artex_start_pentest', arguments: { goal: 'Test staging (scope: *.staging.example.com)' } } }, deps);
+  assert.equal(started.result.structuredContent.ok, true);
+  assert.equal(started.result.structuredContent.task_id, '42');
+  // The create went out authorized, after a login.
+  assert.ok(calls.some((c) => c.path === '/api/auth/login'));
+  assert.ok(calls.some((c) => c.method === 'POST' && c.path === '/api/tasks' && c.auth === 'Bearer jwt-123'));
+
+  const task = await artex.handleRequest({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'artex_task', arguments: { task_id: '42' } } }, deps);
+  assert.equal(task.result.structuredContent.status, 'running');
+  assert.deepEqual(task.result.structuredContent.outcome, { proven: false });
+
+  const findings = await artex.handleRequest({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'artex_findings', arguments: { task_id: '42' } } }, deps);
+  assert.equal(findings.result.structuredContent.count, 1);
+  assert.equal(findings.result.structuredContent.findings[0].severity, 'high');
+
+  // Bad inputs are refused, not sent.
+  assert.equal((await artex.handleRequest({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'artex_start_pentest', arguments: { goal: '' } } }, deps)).result.structuredContent.ok, false);
+  assert.equal((await artex.handleRequest({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'artex_task', arguments: { task_id: 'x' } } }, deps)).result.structuredContent.ok, false);
+
+  // Not-configured: status says so, the others error cleanly.
+  const none = { cfg: null };
+  assert.equal((await artex.handleRequest({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'artex_status' } }, none)).result.structuredContent.configured, false);
+  assert.equal((await artex.handleRequest({ jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'artex_start_pentest', arguments: { goal: 'x' } } }, none)).result.structuredContent.ok, false);
+
+  // MCP plumbing: initialize and the five tools; a re-login happens on a 401.
+  const init = await artex.handleRequest({ jsonrpc: '2.0', id: 9, method: 'initialize', params: {} });
+  assert.equal(init.result.serverInfo.name, 'artex');
+  const list = await artex.handleRequest({ jsonrpc: '2.0', id: 10, method: 'tools/list' });
+  assert.deepEqual(list.result.tools.map((t) => t.name), ['artex_status', 'artex_start_pentest', 'artex_task', 'artex_findings', 'artex_control']);
+
+  // buildArtexMcpEntry: only when configured.
+  const idx = await import('./index.js');
+  const prevUrl = process.env.ARTEX_URL;
+  const prevHome = process.env.CHAPPA_HOME;
+  try {
+    process.env.CHAPPA_HOME = '/no/such/home';
+    delete process.env.ARTEX_URL;
+    assert.equal(idx.buildArtexMcpEntry(), null);
+    process.env.ARTEX_URL = 'http://127.0.0.1:8899';
+    const entry = idx.buildArtexMcpEntry();
+    assert.equal(entry.transport, 'stdio');
+    assert.ok(entry.args[0].endsWith('artex_mcp.mjs'));
+    assert.equal(entry.env.ARTEX_URL, 'http://127.0.0.1:8899');
+  } finally {
+    if (prevUrl === undefined) delete process.env.ARTEX_URL; else process.env.ARTEX_URL = prevUrl;
+    if (prevHome === undefined) delete process.env.CHAPPA_HOME; else process.env.CHAPPA_HOME = prevHome;
+  }
+});

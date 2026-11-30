@@ -183,6 +183,7 @@ jobs:
             "$res/dsh/node_modules/@deepseek-ai/dsh-web-app/package.json",
             "$res/dsh/node_modules/@chappa/core/index.js",
             "$res/dsh/node_modules/@chappa/core/agent_mcp.mjs",
+            "$res/dsh/node_modules/@chappa/core/artex_mcp.mjs",
             "$res/dsh/node_modules/@chappa/core/node_modules/node-edge-tts/package.json",
             "$res/plugins/gods-eye-view/app/dist/index.html",
             "$res/plugins/vigil/app/clients/web/build/index.html",
@@ -369,6 +370,12 @@ jobs:
             Download **`Chappa-V3-Setup-${{ env.CHAPPA_VERSION }}.exe`** below and run it over any earlier Chappa V3:
             your `~/.dsh` DeepSeek sessions and accounts and your `~/.chappa` settings and keys are kept.
             Installed Chappa V3 apps also find this release by themselves (**Chappa V3 → Check for Updates…**).
+
+            ### In 3.0.7
+            - **Connect ARTEX:** point Chappa at your own [ARTEX](https://github.com/wearecyberrock/ARTEX) autonomous
+              pentest server (`ARTEX_URL` + password, or `~/.chappa/artex.json`) and the agent can start scoped
+              pentests and read their findings with `artex_start_pentest`, `artex_task` and `artex_findings`. ARTEX
+              stays a separate app with its own licence; Chappa only drives it over its API.
 
             ### In 3.0.6
             - **A new Core:** the hacker mask in Chappa V2's style (floating crimson `1`/`0` digits with white-hot
